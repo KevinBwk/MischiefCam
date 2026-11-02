@@ -64,6 +64,58 @@ class CLIPEmbedder:
         return feats / np.linalg.norm(feats, axis=1, keepdims=True).clip(min=1e-8)
 
 
+class HailoCLIPEmbedder:
+    """Model-zoo `clip_vit_b_16_image_encoder` HEF on the shared Hailo-10H VDevice (Stage II).
+
+    Known difference from `CLIPEmbedder`: that one uses the transformers processor (resize the shortest side
+    to 224, then center-crop), while the Hailo Model Zoo feeds the whole image resized straight to 224x224
+    (PIL bicubic, no crop; classification_preprocessing.py in the zoo). The two embeddings are therefore not
+    interchangeable: the classifier must be re-trained on HEF embeddings before it is used with this class.
+    That is expected, so CLIPEmbedder is deliberately left alone.
+    """
+
+    SIZE = 224
+    DIM = 512
+
+    def __init__(self, hef: str = "models/hailo/clip_vit_b_16_image_encoder.hef", timeout_ms: int = 10000):
+        import threading
+
+        from hailo_platform import FormatType  # lazy: only installed on the Hailo host
+
+        from .hailo import shared_vdevice
+
+        self.model_id = "hailo/clip_vit_b_16_image_encoder"  # keys the embedding cache; not the same as the CPU model
+        self.timeout_ms = timeout_ms
+        infer_model = shared_vdevice().create_infer_model(str(hef))
+        infer_model.set_batch_size(1)
+        infer_model.input().set_format_type(FormatType.UINT8)
+        infer_model.output().set_format_type(FormatType.FLOAT32)  # let HailoRT dequantise
+        self._infer_model = infer_model
+        self._configured = infer_model.configure()
+        self._lock = threading.Lock()
+
+    def _prepare(self, image) -> np.ndarray:
+        from PIL import Image
+
+        # uint8 0-255 RGB; mean/std normalisation is inside the HEF, so none on the host
+        img = image.convert("RGB").resize((self.SIZE, self.SIZE), Image.BICUBIC)
+        return np.ascontiguousarray(np.asarray(img, dtype=np.uint8))
+
+    def embed(self, images: list) -> np.ndarray:
+        if not images:
+            return np.zeros((0, self.DIM), dtype=np.float32)
+        feats = []
+        with self._lock:
+            for image in images:
+                bindings = self._configured.create_bindings()
+                bindings.input().set_buffer(self._prepare(image))
+                self._configured.run([bindings], self.timeout_ms)
+                feats.append(np.asarray(bindings.output().get_buffer(), dtype=np.float32).reshape(-1))  # 1x1x512
+        feats = np.stack(feats)
+        # the HEF output is the projected embedding but not unit length: normalise on the host
+        return feats / np.linalg.norm(feats, axis=1, keepdims=True).clip(min=1e-8)
+
+
 # --------------------------------------------------------------------------- classifier
 @dataclass
 class LogisticProbe:

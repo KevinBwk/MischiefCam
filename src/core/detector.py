@@ -4,6 +4,8 @@
 - "yolox": Stage II, YOLOX ONNX (Apache-2.0) from the Hailo Model Zoo (`yolox_l_leaky`, the same
   weights as its Hailo-10H HEF) on onnxruntime, with the vendored MIT ByteTrack in `core.bytetrack`.
   Only target classes (dogs) are tracked; context boxes (couch) come back untracked.
+- "hailo": Stage II on the UGen300, the same `yolox_l_leaky` as a Hailo-10H HEF (`hailo_platform` is
+  imported lazily, so this module still imports on a Mac). Same tracking as "yolox".
 """
 
 from __future__ import annotations
@@ -206,20 +208,122 @@ class YoloxOnnxDetector:
 
     def detect_once(self, image_bgr: np.ndarray) -> list[Detection]:
         """Detection without tracking (for offline sampling of single frames)."""
-        boxes, scores, classes = self._boxes(image_bgr)
-        return [Detection(bbox=tuple(float(v) for v in b), score=float(s), class_name=COCO80[int(c)])
-                for b, s, c in zip(boxes, scores, classes)]
+        return untracked_detections(*self._boxes(image_bgr))
 
     def detect(self, image_bgr: np.ndarray) -> list[Detection]:
-        boxes, scores, classes = self._boxes(image_bgr)
-        is_target = np.array([COCO80[int(c)] in self.targets for c in classes], dtype=bool)
-        tracks = self.tracker.update(np.hstack([boxes[is_target], scores[is_target, None]]).reshape(-1, 5))
-        dets = [Detection(bbox=tuple(float(v) for v in t.xyxy), score=float(t.score),
-                          class_name=COCO80[int(classes[is_target][t.det_index])], track_id=int(t.track_id))
-                for t in tracks]
-        dets += [Detection(bbox=tuple(float(v) for v in b), score=float(s), class_name=COCO80[int(c)])
-                 for b, s, c in zip(boxes[~is_target], scores[~is_target], classes[~is_target])]
-        return dets
+        return track_targets(self.tracker, self.targets, *self._boxes(image_bgr))
+
+
+def untracked_detections(boxes: np.ndarray, scores: np.ndarray, classes: np.ndarray) -> list[Detection]:
+    return [Detection(bbox=tuple(float(v) for v in b), score=float(s), class_name=COCO80[int(c)])
+            for b, s, c in zip(boxes, scores, classes)]
+
+
+def track_targets(tracker, targets: set[str], boxes: np.ndarray, scores: np.ndarray,
+                  classes: np.ndarray) -> list[Detection]:
+    """Shared by the YOLOX backends: only target classes (dogs) go through ByteTrack and get a track_id;
+    context boxes (couch) are returned untracked."""
+    is_target = np.array([COCO80[int(c)] in targets for c in classes], dtype=bool)
+    tracks = tracker.update(np.hstack([boxes[is_target], scores[is_target, None]]).reshape(-1, 5))
+    dets = [Detection(bbox=tuple(float(v) for v in t.xyxy), score=float(t.score),
+                      class_name=COCO80[int(classes[is_target][t.det_index])], track_id=int(t.track_id))
+            for t in tracks]
+    return dets + untracked_detections(boxes[~is_target], scores[~is_target], classes[~is_target])
+
+
+HAILO_NMS_SIZE = 640  # network input side of yolox_l_leaky; the NMS boxes are normalised to it
+
+
+def parse_hailo_nms(by_class, scale: float, image_shape: tuple, class_ids, min_score: float,
+                    size: int = HAILO_NMS_SIZE) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """HAILO_NMS_BY_CLASS output -> (boxes xyxy in original-image pixels, scores, class ids).
+
+    `by_class` is a list with one (n, 5) array per class, columns [y_min, x_min, y_max, x_max, score]
+    (y first!), coordinates normalised to the `size` x `size` letterboxed network input. HailoRT does not
+    clip them, so they are clipped to 0-1 here; then x `size` -> letterbox pixels, / `scale` (the letterbox
+    resize ratio; the image sits top-left so there is no pad offset) -> original pixels, clipped to the image.
+    Only `class_ids` with score >= `min_score` are kept. HailoRT already ran NMS (iou 0.65, per class).
+    """
+    h, w = image_shape[:2]
+    boxes, scores, classes = [], [], []
+    for cid in class_ids:
+        if cid >= len(by_class):
+            continue
+        dets = np.asarray(by_class[cid], dtype=np.float32).reshape(-1, 5)
+        dets = dets[dets[:, 4] >= min_score]
+        if not len(dets):
+            continue
+        norm = np.clip(dets[:, [1, 0, 3, 2]], 0.0, 1.0)  # -> x1, y1, x2, y2
+        boxes.append(np.clip(norm * size / scale, 0, [w, h, w, h]))
+        scores.append(dets[:, 4])
+        classes.append(np.full(len(dets), cid, dtype=int))
+    if not boxes:
+        return np.zeros((0, 4), np.float32), np.zeros(0, np.float32), np.zeros(0, int)
+    return np.concatenate(boxes), np.concatenate(scores), np.concatenate(classes)
+
+
+class HailoDetector:
+    """yolox_l_leaky HEF (NMS inside the HEF, run by HailoRT on the host CPU) on the shared Hailo-10H VDevice."""
+
+    def __init__(
+        self,
+        hef: str = "models/hailo/yolox_l_leaky.hef",
+        target_classes: list[str] | None = None,
+        min_score: float = 0.35,
+        context_classes: list[str] | None = None,
+        tracker: dict | None = None,
+        timeout_ms: int = 10000,
+    ):
+        import threading
+
+        from hailo_platform import FormatType  # lazy: only installed on the Hailo host
+
+        from .bytetrack import BYTETracker
+        from .hailo import shared_vdevice
+
+        self.min_score, self.timeout_ms, self.size = min_score, timeout_ms, HAILO_NMS_SIZE
+        self.targets = set(target_classes or ["dog"])
+        wanted = self.targets | set(context_classes or [])
+        unknown = wanted - set(COCO80)
+        if unknown:
+            raise ValueError(f"Classes not in model: {sorted(unknown)}")
+        self.class_ids = [i for i, n in enumerate(COCO80) if n in wanted]
+        self.tracker = BYTETracker(**dict(tracker or {}))
+
+        infer_model = shared_vdevice().create_infer_model(str(hef))
+        infer_model.set_batch_size(1)
+        infer_model.input().set_format_type(FormatType.UINT8)
+        infer_model.output().set_format_type(FormatType.FLOAT32)
+        self._infer_model = infer_model  # keep alive: the configured model does not own it
+        self._configured = infer_model.configure()
+        self._lock = threading.Lock()  # one frame at a time through this model
+
+    def reset_tracks(self) -> None:
+        """Forget tracker state (call between unrelated videos)."""
+        self.tracker.reset()
+
+    def _boxes(self, image_bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        import cv2
+
+        img, r = letterbox(image_bgr, self.size)
+        # Feed RGB, unlike the ONNX backend (BGR). The HEF was compiled with input_conversion(bgr_to_rgb):
+        # that on-chip layer swaps R and B so the network sees the BGR it was trained on. Padding 114 is gray,
+        # so converting after the letterbox is the same as before it.
+        rgb = np.ascontiguousarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))  # uint8 640x640x3, 0-255, no mean/std
+        with self._lock:
+            bindings = self._configured.create_bindings()
+            bindings.input().set_buffer(rgb)
+            # TODO: run_async + wait_for_async_ready would overlap host pre/post-processing with the chip.
+            self._configured.run([bindings], self.timeout_ms)
+            by_class = bindings.output().get_buffer()  # list[80] of (n, 5)
+        return parse_hailo_nms(by_class, r, image_bgr.shape, self.class_ids, self.min_score, self.size)
+
+    def detect_once(self, image_bgr: np.ndarray) -> list[Detection]:
+        """Detection without tracking (for offline sampling of single frames)."""
+        return untracked_detections(*self._boxes(image_bgr))
+
+    def detect(self, image_bgr: np.ndarray) -> list[Detection]:
+        return track_targets(self.tracker, self.targets, *self._boxes(image_bgr))
 
 
 def make_detector(cfg: dict, classes: list[str] | None = None) -> DetectorBackend:
@@ -241,4 +345,7 @@ def make_detector(cfg: dict, classes: list[str] | None = None) -> DetectorBacken
         y = cfg["yolox"]
         return YoloxOnnxDetector(str(resolve(y["model"])), y["device"], targets, cfg["min_score"], context,
                                  y["nms_iou"], y.get("tracker"))
-    raise ValueError(f"unknown detector backend {backend!r} (expected 'ultralytics' or 'yolox')")
+    if backend == "hailo":
+        h = cfg["hailo"]
+        return HailoDetector(str(resolve(h["hef"])), targets, cfg["min_score"], context, h.get("tracker"))
+    raise ValueError(f"unknown detector backend {backend!r} (expected 'ultralytics', 'yolox' or 'hailo')")

@@ -19,6 +19,16 @@ device = "coreml"          # "coreml" | "cpu" (same boxes on real clips, median 
 nms_iou = 0.65             # Hailo's NMS setting for this model
 tracker = { track_high_thresh = 0.25, track_low_thresh = 0.1, new_track_thresh = 0.25, track_buffer = 30, match_thresh = 0.8, fuse_score = true }  # Ultralytics bytetrack.yaml values
 
+[detector.hailo]           # backend = "hailo": yolox_l_leaky HEF on the UGen300 (HailoRT host: Linux / Windows)
+hef = "models/hailo/yolox_l_leaky.hef"  # must be built for the installed HailoRT version; git-ignored, never downloaded by the code
+tracker = { track_high_thresh = 0.25, track_low_thresh = 0.1, new_track_thresh = 0.25, track_buffer = 30, match_thresh = 0.8, fuse_score = true }  # same ByteTrack values as yolox
+
+[hailo]                    # shared by every Hailo backend (one VDevice per process)
+release_on_exit = false    # call VDevice.release() at exit; off because HailoRT 5.3.2 on Windows USB may drop the device when it is released
+vlm_on_demand = false      # true: load the VLM at the first request and unload it after idle_unload_s (fallback if three models do not fit in memory)
+idle_unload_s = 60.0       # vlm_on_demand only: seconds without a request before the VLM is released
+optimize_memory_on_device = false  # genai VLM option: tokenisation on the host to save device memory (HailoRT's own default is false)
+
 [roi]
 file = "config/rois.json"          # drawn with `mcam-roi`; falls back to rois.example.json if missing
 bbox_expand = 0.15         # expand the animal bbox by this fraction before overlap test
@@ -34,7 +44,10 @@ vlm_confirmations = 1      # >1: VLM must say "suspect" that many times in a row
 confirm_gap_s = 1.0        # re-look this soon to confirm a first VLM "suspect"
 
 [vlm]
-backend = "either"         # "mlx" (VLM) | "probe" (trained classifier) | "either" (probe OR VLM) | "fake" | Stage II: "hailo"
+backend = "either"         # "mlx" (VLM) | "probe" (trained classifier) | "either" (probe OR VLM) | "fake" | Stage II: "hailo" (VLM on the UGen300)
+runtime = "mlx"            # where "either"/"probe" run CLIP and the VLM: "mlx" (Mac) | "hailo" (UGen300; re-train the classifier on HEF embeddings)
+hailo_hef = "models/hailo/Qwen2-VL-2B-Instruct.hef"  # runtime/backend "hailo": VLM HEF (git-ignored)
+hailo_clip_hef = "models/hailo/clip_vit_b_16_image_encoder.hef"  # runtime "hailo": CLIP image encoder HEF (git-ignored)
 classifier = "models/classifier.json"  # used when backend = "probe" (output of mcam-train)
 model = "mlx-community/Qwen2-VL-2B-Instruct-4bit"
 input_size = 336           # Hailo Qwen2-VL-2B vision encoder input is 336x336

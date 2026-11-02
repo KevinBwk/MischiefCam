@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .branding import load_branding
+from . import hailo
 from .config import load_config, resolve
 from .detector import make_detector
 from .events import EventBus, JsonlSink, MascotNotifier
@@ -45,6 +46,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     cfg = load_config(args.config)
+    hailo.configure(cfg.get("hailo"))  # [hailo] overrides reach the shared Hailo device
     branding = load_branding()
     if args.vlm:
         cfg["vlm"]["backend"] = args.vlm

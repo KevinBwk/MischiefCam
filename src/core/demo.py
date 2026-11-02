@@ -24,6 +24,7 @@ import cv2
 import numpy as np
 
 from .branding import load_branding
+from . import hailo
 from .config import bind_free_port, load_config, resolve
 from .events import EventBus, JsonlSink, fmt_time
 from .localhttp import rejected
@@ -454,6 +455,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     cfg = load_config(args.config)
+    hailo.configure(cfg.get("hailo"))  # [hailo] overrides reach the shared Hailo device
     cfg["vlm"]["backend"] = args.vlm
     cfg["source"]["demo_fps"] = args.fps
     branding = load_branding()

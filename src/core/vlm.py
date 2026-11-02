@@ -1,7 +1,7 @@
 """VLM backends behind one thin interface.
 
 Mac (Stage I): mlx-vlm running Qwen2-VL-2B.
-Hailo (Stage II, planned): hailo_platform.genai.VLM — Hailo's model table lists
+Hailo (Stage II): hailo_platform.genai.VLM — Hailo's model table lists
 only C++/Python APIs for its VLMs (not hailo-ollama), so the pipeline never
 assumes an HTTP server.
 """
@@ -180,6 +180,85 @@ class MLXVLMBackend:
         pass
 
 
+class HailoVLMBackend:
+    """Qwen2-VL-2B-Instruct HEF via hailo_platform.genai.VLM on the shared Hailo-10H VDevice (Stage II).
+
+    on_demand (`[hailo] vlm_on_demand`): load the VLM at the first infer() and release it after `idle_unload_s`
+    seconds without use; otherwise it is loaded in the constructor. This is the fallback for when the VLM
+    (2+ GB) cannot stay resident next to the detector and CLIP HEFs (docs/STAGE2_PORT.md, step 3). There is
+    no background thread: idleness is checked lazily at the start of infer() and by `maybe_unload()`, which a
+    caller can invoke from any periodic tick to free the memory while nothing is being asked.
+    """
+
+    def __init__(self, hef: str, optimize_memory_on_device: bool = False, on_demand: bool = False,
+                 idle_unload_s: float = 60.0, clock=time.monotonic):
+        import threading
+
+        self.hef = str(hef)
+        self.optimize_memory_on_device = optimize_memory_on_device
+        self.on_demand, self.idle_unload_s, self._clock = on_demand, idle_unload_s, clock
+        self._lock = threading.RLock()
+        self._vlm = None
+        self._frame_hw = (336, 336)
+        self._last_used = 0.0
+        if not on_demand:
+            self._load()
+
+    def _load(self) -> None:
+        from hailo_platform.genai import VLM  # lazy: only installed on the Hailo host
+
+        from .hailo import shared_vdevice
+
+        self._vlm = VLM(shared_vdevice(), self.hef, optimize_memory_on_device=self.optimize_memory_on_device)
+        h, w = self._vlm.input_frame_shape()[:2]  # (336, 336, 3) uint8 RGB for Qwen2-VL-2B; ask, don't hard-code
+        self._frame_hw = (int(h), int(w))
+        self._last_used = self._clock()
+
+    def _release(self) -> None:
+        if self._vlm is not None:
+            vlm, self._vlm = self._vlm, None
+            vlm.release()
+
+    def maybe_unload(self) -> bool:
+        """on_demand only: release the VLM if it has been idle for `idle_unload_s`. Returns True if it did."""
+        with self._lock:
+            if self.on_demand and self._vlm is not None and self._clock() - self._last_used >= self.idle_unload_s:
+                self._release()
+                return True
+            return False
+
+    def _frames(self, images) -> list:
+        import numpy as np
+        from PIL import Image
+
+        h, w = self._frame_hw
+        return [np.ascontiguousarray(np.asarray(im.convert("RGB").resize((w, h), Image.BICUBIC), dtype=np.uint8))
+                for im in images]
+
+    def infer(self, request: VLMRequest) -> VLMResult:
+        t0 = time.perf_counter()
+        with self._lock:
+            self.maybe_unload()
+            if self._vlm is None:
+                self._load()
+            frames = self._frames(request.images)
+            # one {"type": "image"} per frame: HailoRT requires the counts to match
+            prompt = [{"role": "user", "content": [{"type": "image"} for _ in frames]
+                       + [{"type": "text", "text": request.prompt}]}]
+            self._vlm.clear_context()  # context persists between calls; every verdict must be independent
+            text = self._vlm.generate_all(prompt=prompt, frames=frames, max_generated_tokens=request.max_new_tokens,
+                                          do_sample=False, temperature=0.0)  # greedy, like the MLX backend
+            self._last_used = self._clock()
+        text = text.split("<|im_end|>")[0].strip()  # the end-of-turn token can stay on the string
+        decision, reason = parse_decision(text)
+        ms = (time.perf_counter() - t0) * 1000
+        return VLMResult(decision, text, ms, reason, source="vlm", timings={"qwen": ms})
+
+    def close(self) -> None:
+        with self._lock:
+            self._release()
+
+
 class EitherBackend:
     """Alert if either judge says suspect: the trained probe (fast, runs first) or the VLM.
 
@@ -220,15 +299,30 @@ def probe_crop(cfg: dict) -> str | None:
 
 def make_backend(cfg: dict) -> VLMBackend:
     kind = cfg.get("backend", "mlx")
+    runtime = cfg.get("runtime", "mlx")  # where "either" / "probe" run their VLM and CLIP: "mlx" (Mac) | "hailo"
+    if runtime not in ("mlx", "hailo"):
+        raise ValueError(f"Unknown vlm.runtime {runtime!r} (expected 'mlx' or 'hailo')")
     if kind == "either":
-        return EitherBackend(make_backend({**cfg, "backend": "probe"}), make_backend({**cfg, "backend": "mlx"}))
+        return EitherBackend(make_backend({**cfg, "backend": "probe"}),
+                             make_backend({**cfg, "backend": "hailo" if runtime == "hailo" else "mlx"}))
     if kind == "fake":
         return FakeVLMBackend()
     if kind == "mlx":
         return MLXVLMBackend(cfg["model"])
+    if kind == "hailo":
+        from . import hailo
+        from .config import resolve
+
+        h = hailo.settings()
+        return HailoVLMBackend(str(resolve(cfg.get("hailo_hef", "models/hailo/Qwen2-VL-2B-Instruct.hef"))),
+                               h["optimize_memory_on_device"], h["vlm_on_demand"], h["idle_unload_s"])
     if kind == "probe":
         from .config import resolve
-        from .probe import ProbeBackend
+        from .probe import HailoCLIPEmbedder, ProbeBackend
 
-        return ProbeBackend(resolve(cfg.get("classifier", "models/classifier.json")))
-    raise ValueError(f"Unknown judge backend {kind!r} (hailo backend is planned for Stage II)")
+        embedder = None
+        if runtime == "hailo":
+            embedder = HailoCLIPEmbedder(str(resolve(cfg.get("hailo_clip_hef",
+                                                             "models/hailo/clip_vit_b_16_image_encoder.hef"))))
+        return ProbeBackend(resolve(cfg.get("classifier", "models/classifier.json")), embedder)
+    raise ValueError(f"Unknown judge backend {kind!r} (expected 'mlx', 'hailo', 'probe', 'either' or 'fake')")
