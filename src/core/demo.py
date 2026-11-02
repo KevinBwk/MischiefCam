@@ -26,6 +26,7 @@ import numpy as np
 from .branding import load_branding
 from .config import bind_free_port, load_config, resolve
 from .events import EventBus, JsonlSink, fmt_time
+from .localhttp import rejected
 from .pipeline import Pipeline, PipelineConfig
 from .roi import load_rois
 from .sources import CameraSource, VideoFileSource
@@ -378,6 +379,8 @@ def make_handler(state: DemoState, page: str, runner: Runner):
                 pass
 
         def do_GET(self):
+            if rejected(self):
+                return
             path = self.path.split("?", 1)[0]
             if path == "/":
                 return self._send(HTTPStatus.OK, page.encode(), "text/html; charset=utf-8")
@@ -417,6 +420,8 @@ def make_handler(state: DemoState, page: str, runner: Runner):
                 return
 
         def do_POST(self):
+            if rejected(self, post=True):
+                return
             path = self.path.split("?", 1)[0]
             if path == "/api/start":
                 state.started.set()

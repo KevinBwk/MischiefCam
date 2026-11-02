@@ -122,6 +122,8 @@
   const BEH_ZH = { chewing_furniture: '咬家具／沙發', chewing_toy: '咬玩具／骨頭', sniffing: '聞', licking_object: '舔東西',
     licking_self: '舔自己', resting: '躺著／睡覺', sitting: '坐著', walking: '走動', carrying: '叼著東西走', playing: '玩耍',
     scratching_self: '抓癢', rolling: '翻滾', person_present: '有人在場', unobservable: '看不到嘴', other: '其他' };
+  // label files and prompt hints are data, not markup: escape before building innerHTML
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
   let clips = [], cur = -1, segs = [], mark = { start: null, end: null }, chosen = 'negative', dirty = false, aiApplied = false;
 
   const status = (m, c = '') => { $('status').textContent = m; $('status').className = c; };
@@ -135,7 +137,7 @@
     clips.forEach((c, i) => {
       const el = document.createElement('div');
       el.className = 'clip' + (i === cur ? ' active' : '');
-      el.innerHTML = `<span class="dot ${c.label || ''}"></span><span></span>`;
+      el.innerHTML = `<span class="dot ${esc(c.label)}"></span><span></span>`;
       el.lastChild.textContent = c.path;
       el.onclick = () => open(i);
       $('clips').appendChild(el);
@@ -165,8 +167,8 @@
     segs.forEach((s, i) => {
       const row = document.createElement('div'); row.className = 'segrow';
       const end = s.end_s < 0 ? '結尾' : fmt(s.end_s);
-      row.innerHTML = `<span class="sw" style="background:${COLORS[s.label]}"></span>
-        <span><b>${LABEL_ZH[s.label]}</b> ${fmt(s.start_s)}–${end} 秒<br><span style="color:#6b6b70">${BEH_ZH[s.behavior] || s.behavior}${s.target ? ' · ' + s.target : ''} · ${VIS_ZH[s.visibility] || s.visibility}</span></span>
+      row.innerHTML = `<span class="sw" style="background:${COLORS[s.label] || ''}"></span>
+        <span><b>${esc(LABEL_ZH[s.label] || s.label)}</b> ${fmt(s.start_s)}–${end} 秒<br><span style="color:#6b6b70">${esc(BEH_ZH[s.behavior] || s.behavior)}${s.target ? ' · ' + esc(s.target) : ''} · ${esc(VIS_ZH[s.visibility] || s.visibility)}</span></span>
         <button title="刪除">✕</button>`;
       row.querySelector('button').onclick = () => { segs.splice(i, 1); dirty = true; renderSegs(); renderTimeline(); status('尚未儲存'); };
       row.onclick = ev => { if (ev.target.tagName !== 'BUTTON') vid.currentTime = s.start_s; };
@@ -184,14 +186,14 @@
     const el = $('hint');
     if (!h) { el.hidden = true; return; }
     el.hidden = false;
-    el.innerHTML = `提示（來自 ${h.source}）：預期為<b>${LABEL_ZH[h.label] || h.label}</b>${h.behavior ? '，' + (BEH_ZH[h.behavior] || h.behavior) : ''}。<br>請以影片實際內容為準，生成工具不一定照 prompt 做。`;
+    el.innerHTML = `提示（來自 ${esc(h.source)}）：預期為<b>${esc(LABEL_ZH[h.label] || h.label)}</b>${h.behavior ? '，' + esc(BEH_ZH[h.behavior] || h.behavior) : ''}。<br>請以影片實際內容為準，生成工具不一定照 prompt 做。`;
   }
 
   function showAi(sug) {
     const box = $('aiBox');
     if (!sug || !sug.length) { box.hidden = true; return; }
     box.hidden = false;
-    $('aiSegs').innerHTML = sug.map(s => `<div><span class="dot ${s.label}" style="display:inline-block;margin-right:6px"></span>${LABEL_ZH[s.label]} ${fmt(s.start_s)}–${s.end_s < 0 ? '結尾' : fmt(s.end_s)} 秒 · ${BEH_ZH[s.behavior] || s.behavior}${s.target ? ' · ' + s.target : ''}</div>`).join('');
+    $('aiSegs').innerHTML = sug.map(s => `<div><span class="dot ${esc(s.label)}" style="display:inline-block;margin-right:6px"></span>${esc(LABEL_ZH[s.label] || s.label)} ${fmt(s.start_s)}–${s.end_s < 0 ? '結尾' : fmt(s.end_s)} 秒 · ${esc(BEH_ZH[s.behavior] || s.behavior)}${s.target ? ' · ' + esc(s.target) : ''}</div>`).join('');
   }
 
   function applyAi() {
@@ -287,7 +289,7 @@
     const data = await (await fetch('/api/clips')).json();
     clips = data.clips;
     $('meta').textContent = `共 ${clips.length} 支 · 儲存到 ${data.labels_path}`;
-    $('behavior').innerHTML = data.behaviors.map(b => `<option value="${b}">${BEH_ZH[b] || b}</option>`).join('');
+    $('behavior').innerHTML = data.behaviors.map(b => `<option value="${esc(b)}">${esc(BEH_ZH[b] || b)}</option>`).join('');
     renderList();
     if (clips.length) open(clips.findIndex(c => !c.label) >= 0 ? clips.findIndex(c => !c.label) : 0);
   })();

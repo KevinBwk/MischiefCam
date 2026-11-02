@@ -33,3 +33,7 @@ notes/
 
 # OS
 .DS_Store
+
+# local tool state and personal notes
+.claude/
+todo.md

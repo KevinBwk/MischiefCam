@@ -22,6 +22,7 @@ import numpy as np
 
 from .branding import load_branding
 from .config import bind_free_port, resolve
+from .localhttp import rejected
 from .roi import load_rois
 
 STATIC = Path(__file__).resolve().parent / "static" / "roi_editor.html"
@@ -140,6 +141,8 @@ def make_handler(state: EditorState, page: str):
             self._send(status, json.dumps(obj, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
         def do_GET(self):
+            if rejected(self):
+                return
             path = self.path.split("?", 1)[0]
             if path == "/":
                 self._send(HTTPStatus.OK, page.encode(), "text/html; charset=utf-8")
@@ -161,6 +164,8 @@ def make_handler(state: EditorState, page: str):
                 self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
 
         def do_POST(self):
+            if rejected(self, post=True):
+                return
             path = self.path.split("?", 1)[0]
             length = int(self.headers.get("Content-Length", "0"))
             try:

@@ -20,6 +20,7 @@ from pathlib import Path
 from . import labels as L
 from .branding import load_branding
 from .config import bind_free_port, resolve
+from .localhttp import rejected
 
 STATIC = Path(__file__).resolve().parent / "static" / "label_tool.html"
 VIDEO_EXT = {".mp4", ".mov", ".m4v", ".webm"}
@@ -144,6 +145,8 @@ def make_handler(state: LabelState, page: str):
             self.do_GET()
 
         def do_GET(self):
+            if rejected(self):
+                return
             path = self.path.split("?", 1)[0]
             if path == "/":
                 self._send(HTTPStatus.OK, page.encode(), "text/html; charset=utf-8")
@@ -159,6 +162,8 @@ def make_handler(state: LabelState, page: str):
                 self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
 
         def do_POST(self):
+            if rejected(self, post=True):
+                return
             m = re.fullmatch(r"/api/clips/(\d+)", self.path.split("?", 1)[0])
             if not m:
                 return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")

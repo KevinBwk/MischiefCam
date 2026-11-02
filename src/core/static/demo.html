@@ -219,7 +219,7 @@
     }
   }
 
-  async function start() { $('start').disabled = true; await fetch('/api/start', { method: 'POST' }); }
+  async function start() { $('start').disabled = true; await fetch('/api/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); }
   $('start').addEventListener('click', start);
   window.addEventListener('keydown', e => { if (e.key === ' ' && !$('start').disabled) { e.preventDefault(); start(); } });
   setInterval(tick, 250);
