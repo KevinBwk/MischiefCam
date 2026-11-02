@@ -5,17 +5,17 @@
 target_fps = 5.0           # frames sampled per second of video
 
 [detector]
-backend = "ultralytics"    # Stage II: "hailo"
-model = "models/yolov8m.pt"  # same family as the Hailo model zoo yolov8m HEF; git-ignored
-device = "mps"             # "mps" | "cpu"
+backend = "yolox"          # "yolox" (Stage II, permissive licenses) | "ultralytics" (Stage I, AGPL-3.0); next: "hailo"
+model = "models/yolov8m.pt"  # backend = "ultralytics" only; git-ignored
+device = "mps"             # backend = "ultralytics" only: "mps" | "cpu"
 target_classes = ["dog"]   # COCO class names
 context_classes = ["couch"]  # detected in the same pass, used only to aim the "contact" crop
 min_score = 0.35
-tracker = "bytetrack.yaml"
+tracker = "bytetrack.yaml"  # backend = "ultralytics" only
 
 [detector.yolox]           # backend = "yolox": Apache-2.0 detector + vendored MIT ByteTrack (Stage II licensing)
 model = "models/yolox_l_leaky/yolox_l_leaky.onnx"  # Hailo Model Zoo pretrained ONNX of its Hailo-10H HEF; git-ignored, see PROVENANCE.md
-device = "cpu"             # "cpu" | "coreml"
+device = "coreml"          # "coreml" | "cpu" (same boxes on real clips, median IoU 0.999; ~25 vs ~120 ms/frame)
 nms_iou = 0.65             # Hailo's NMS setting for this model
 tracker = { track_high_thresh = 0.25, track_low_thresh = 0.1, new_track_thresh = 0.25, track_buffer = 30, match_thresh = 0.8, fuse_score = true }  # Ultralytics bytetrack.yaml values
 
