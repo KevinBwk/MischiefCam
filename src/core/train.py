@@ -32,19 +32,25 @@ def main(argv: list[str] | None = None) -> int:
                     help="frame-level FP rate allowed when picking the threshold (0.05 chosen 2026-10-23, see notes)")
     ap.add_argument("--k", type=int, default=2)
     ap.add_argument("--m", type=int, default=4)
+    ap.add_argument("--config", help="runtime config override; its [detector] backend makes the crops")
     args = ap.parse_args(argv)
 
-    from .detector import UltralyticsDetector
+    from .config import load_config
+    from .detector import make_detector
 
     pairs = [tuple(s.split(":", 1)) for s in args.set] if args.set else [(args.folder, args.labels)]
-    detector = UltralyticsDetector(str(resolve("models/yolov8m.pt")), "mps", ["dog", "couch"])
+    det_cfg = load_config(args.config)["detector"]
+    detector = make_detector(det_cfg, ["dog", "couch"])
+    # crops depend on the detector: keep the Stage I cache key for ultralytics, separate keys otherwise
+    backend = det_cfg.get("backend", "ultralytics")
+    cache_key = f"{args.crop}-{SAMPLER_VERSION}" + ("" if backend == "ultralytics" else f"-{backend}")
     embedder = CLIPEmbedder(args.embed_model)
     clips = []
     for folder, lab in pairs:
         labels = L.load(resolve(lab))
         print(f"labels: {len(labels['clips'])} clips in {resolve(lab)}")
         got = build_dataset(resolve(folder), labels, embedder, make_sampler(detector, crop=args.crop), args.fps,
-                            resolve("outputs/cache/embeddings"), crop=f"{args.crop}-{SAMPLER_VERSION}")
+                            resolve("outputs/cache/embeddings"), crop=cache_key)
         for c in got:
             c.clip = f"{folder}/{c.clip}" if len(pairs) > 1 else c.clip
         clips += got

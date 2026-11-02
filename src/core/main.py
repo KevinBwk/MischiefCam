@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .branding import load_branding
 from .config import load_config, resolve
-from .detector import UltralyticsDetector
+from .detector import make_detector
 from .events import EventBus, JsonlSink, MascotNotifier
 from .pipeline import Pipeline, PipelineConfig
 from .roi import load_rois
@@ -58,9 +58,7 @@ def main(argv: list[str] | None = None) -> int:
 
     source = make_source(args.video, args.camera, cfg["source"]["target_fps"])
     det_cfg = cfg["detector"]
-    detector = UltralyticsDetector(str(resolve(det_cfg["model"])), det_cfg["device"], det_cfg["target_classes"],
-                                   det_cfg["min_score"], det_cfg["tracker"],
-                                   det_cfg.get("context_classes", []))
+    detector = make_detector(det_cfg)
     roi_path = resolve(args.rois or cfg["roi"]["file"])
     if not roi_path.exists() and not args.rois:
         roi_path = resolve("config/rois.example.json")

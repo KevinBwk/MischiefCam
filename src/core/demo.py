@@ -211,11 +211,10 @@ class Runner(threading.Thread):
     def run(self) -> None:
         st = self.state
         try:
-            from .detector import UltralyticsDetector
+            from .detector import make_detector
 
             dc, vc = self.cfg["detector"], self.cfg["vlm"]
-            detector = UltralyticsDetector(str(resolve(dc["model"])), dc["device"], dc["target_classes"],
-                                           dc["min_score"], dc["tracker"], dc.get("context_classes", []))
+            detector = make_detector(dc)
             backend = make_backend(vc)
             # "either": the VLM inside it also writes the visual assessment for classifier alerts
             worker = VLMWorker(backend, vc["queue_size"], vc["max_age_s"], explainer=getattr(backend, "vlm", None))

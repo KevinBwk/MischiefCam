@@ -11,6 +11,7 @@ dependencies = [
     "ultralytics",
     "lap",  # ByteTrack dependency; declared so Ultralytics never pip-installs at runtime
     "mlx-vlm; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "onnxruntime==1.28.0",
 ]
 
 [project.optional-dependencies]
