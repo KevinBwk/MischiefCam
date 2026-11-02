@@ -1,44 +1,43 @@
-"""Smoke test: load YOLO and Qwen2-VL-2B (MLX), run each once, print timings.
+"""Smoke test: load the configured detector and Qwen2-VL-2B (MLX), run each once, print timings.
 
-Uses an image bundled with Ultralytics (no dog in it) — this proves the stack works,
-not that dog behaviour is recognised. Run with your own frames via --image.
+Without --image a plain grey frame is used: this proves the stack loads and runs, not that
+dog behaviour is recognised. Pass one of your own frames to see detections.
 
-    source scripts/env.sh && uv run python scripts/smoke_models.py [--image path.jpg]
+    source scripts/env.sh && uv run python scripts/smoke_models.py [--image path.jpg] [--config file.toml]
 """
 
 from __future__ import annotations
 
 import argparse
 import time
-from pathlib import Path
 
 import cv2
+import numpy as np
 
-from core.config import resolve
+from core.config import load_config
+from core.detector import make_detector
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--image", help="Image to test (default: Ultralytics bundled bus.jpg)")
+    ap.add_argument("--image", help="Image to test (default: a plain grey 1280x720 frame)")
+    ap.add_argument("--config", help="TOML override (e.g. another [detector] backend)")
     ap.add_argument("--skip-vlm", action="store_true")
     args = ap.parse_args()
 
-    import ultralytics
-    from ultralytics import YOLO
+    frame = cv2.imread(args.image) if args.image else np.full((720, 1280, 3), 127, np.uint8)
+    assert frame is not None, f"cannot read {args.image}"
+    print(f"image: {args.image or 'grey frame'} {frame.shape}")
 
-    image_path = Path(args.image) if args.image else Path(ultralytics.__file__).parent / "assets" / "bus.jpg"
-    frame = cv2.imread(str(image_path))
-    assert frame is not None, f"cannot read {image_path}"
-    print(f"image: {image_path} {frame.shape}")
-
-    model = YOLO(str(resolve("models/yolov8m.pt")))
-    for device in ("cpu", "mps"):
-        model.predict(frame, device=device, verbose=False)  # warm-up
-        t0 = time.perf_counter()
-        res = model.predict(frame, device=device, verbose=False)[0]
-        ms = (time.perf_counter() - t0) * 1000
-        names = [res.names[int(c)] for c in res.boxes.cls.tolist()]
-        print(f"YOLO {device}: {ms:.1f} ms, {len(names)} boxes: {sorted(set(names))}")
+    cfg = load_config(args.config)["detector"]
+    t0 = time.perf_counter()
+    detector = make_detector(cfg)
+    print(f"detector load ({cfg['backend']}): {time.perf_counter() - t0:.1f} s")
+    detector.detect_once(frame)  # warm-up
+    t0 = time.perf_counter()
+    dets = detector.detect_once(frame)
+    ms = (time.perf_counter() - t0) * 1000
+    print(f"detector: {ms:.1f} ms, {len(dets)} boxes: {sorted({d.class_name for d in dets})}")
 
     if args.skip_vlm:
         return 0

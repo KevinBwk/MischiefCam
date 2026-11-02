@@ -228,8 +228,13 @@ def make_detector(cfg: dict, classes: list[str] | None = None) -> DetectorBacken
 
     targets = classes if classes is not None else cfg["target_classes"]
     context = [] if classes is not None else cfg.get("context_classes", [])
-    backend = cfg.get("backend", "ultralytics")
+    backend = cfg.get("backend", "yolox")
     if backend == "ultralytics":
+        try:
+            import ultralytics  # noqa: F401
+        except ImportError as exc:
+            raise ImportError('detector.backend = "ultralytics" needs the optional Stage I extra '
+                              "(AGPL-3.0): uv sync --extra stage1") from exc
         return UltralyticsDetector(str(resolve(cfg["model"])), cfg["device"], targets, cfg["min_score"],
                                    cfg["tracker"], context)
     if backend == "yolox":

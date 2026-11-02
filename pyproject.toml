@@ -8,14 +8,18 @@ dependencies = [
     "numpy",
     "opencv-python",
     "pillow",
-    "ultralytics",
-    "lap",  # ByteTrack dependency; declared so Ultralytics never pip-installs at runtime
+    "scipy",  # core.bytetrack (Kalman filter, assignment)
+    "lap",    # core.bytetrack linear assignment
+    "onnxruntime==1.28.0",  # YOLOX detector; 1.28 is the last release without macOS telemetry
+    "torch",         # CLIP embedder (core.probe)
+    "transformers",  # CLIP embedder (core.probe)
     "mlx-vlm; sys_platform == 'darwin' and platform_machine == 'arm64'",
-    "onnxruntime==1.28.0",
 ]
 
 [project.optional-dependencies]
-ui = ["fastapi", "uvicorn"]
+# Stage I detector backend only (detector.backend = "ultralytics"). AGPL-3.0: not part of the
+# default install and not for redistribution with the product.
+stage1 = ["ultralytics"]
 
 [dependency-groups]
 dev = ["pytest"]

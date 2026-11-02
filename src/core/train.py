@@ -42,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     det_cfg = load_config(args.config)["detector"]
     detector = make_detector(det_cfg, ["dog", "couch"])
     # crops depend on the detector: keep the Stage I cache key for ultralytics, separate keys otherwise
-    backend = det_cfg.get("backend", "ultralytics")
+    backend = det_cfg.get("backend", "yolox")
     cache_key = f"{args.crop}-{SAMPLER_VERSION}" + ("" if backend == "ultralytics" else f"-{backend}")
     embedder = CLIPEmbedder(args.embed_model)
     clips = []

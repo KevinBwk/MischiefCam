@@ -111,10 +111,9 @@ flowchart LR
 ## License
 
 MischiefCam's own code is licensed under the [Apache License 2.0](LICENSE).
-Third-party models and packages keep their own licenses ([docs/MODELS.md](docs/MODELS.md)). The detector,
-Ultralytics YOLOv8 (code and weights), is AGPL-3.0: distributing or serving MischiefCam together with it puts
-the combined work under AGPL-3.0 terms, so a closed commercial product needs an Ultralytics Enterprise license
-or a permissively licensed detector behind `DetectorBackend` ([licensing note](docs/MODELS.md#licensing-note)).
+Third-party code, models and packages keep their own licenses: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The default detector is YOLOX (Apache-2.0) with a vendored ByteTrack (MIT). The Stage I detector, Ultralytics
+YOLOv8 (AGPL-3.0), remains only as an optional extra (`uv sync --extra stage1`) and is not part of the product.
 
 ---
 
