@@ -11,10 +11,13 @@ dependencies = [
     "scipy",  # core.bytetrack (Kalman filter, assignment)
     "lap",    # core.bytetrack linear assignment
     "onnxruntime==1.28.0",  # YOLOX detector; 1.28 is the last release without macOS telemetry
-    "torch",         # CLIP embedder (core.probe)
-    "transformers",  # CLIP embedder (core.probe)
     "mlx-vlm; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
+
+[project.optional-dependencies]
+# Hugging Face CLIP / SigLIP embedders (core.probe.CLIPEmbedder), for experiments only: the default
+# embedder is the ONNX CLIP. On Linux, torch pulls NVIDIA CUDA wheels under NVIDIA's own license.
+hf = ["torch", "transformers"]
 
 [dependency-groups]
 dev = ["pytest"]

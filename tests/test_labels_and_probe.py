@@ -263,3 +263,29 @@ def test_scene_groups_keep_contrast_pairs_together():
             a, b = f"data/Pairs-Videos/p{i:02d}a.mp4", f"data/Pairs-Videos/p{i:02d}b.mp4"
             assert any(a in f and b in f for f in folds)
         assert all(any(labels[c] for c in f) and not all(labels[c] for c in f) for f in folds)
+
+
+# ---------------------------------------------------------------- ONNX CLIP embedder
+def test_onnx_clip_prepare_matches_hailo_resize_and_clip_norm():
+    from PIL import Image
+
+    from core.probe import OnnxCLIPEmbedder
+
+    emb = object.__new__(OnnxCLIPEmbedder)  # no model file needed for preprocessing
+    img = Image.new("RGB", (640, 360), (255, 0, 128))
+    x = emb._prepare(img)
+    assert x.shape == (1, 3, 224, 224) and x.dtype == np.float32  # whole frame squashed, no crop
+    want = (np.array([255, 0, 128]) / 255.0 - OnnxCLIPEmbedder.MEAN) / OnnxCLIPEmbedder.STD
+    assert np.allclose(x[0, :, 100, 100], want, atol=1e-5)
+
+
+def test_make_embedder_picks_onnx_by_default(monkeypatch):
+    from core import probe
+
+    seen = {}
+    monkeypatch.setattr(probe, "OnnxCLIPEmbedder", lambda path: seen.setdefault("onnx", path))
+    monkeypatch.setattr(probe, "CLIPEmbedder", lambda model_id: seen.setdefault("hf", model_id))
+    probe.make_embedder()
+    probe.make_embedder("openai/clip-vit-base-patch16")
+    assert seen["onnx"].endswith("models/clip_vit_b_16/clip_vit_b_16.onnx")
+    assert seen["hf"] == "openai/clip-vit-base-patch16"

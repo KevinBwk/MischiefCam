@@ -87,8 +87,9 @@ YOLOv8 (AGPL-3.0), is not a dependency; its wrapper is kept only in `archive/sta
 
 Development runs on macOS (Apple Silicon). The UGen300 needs a Windows or Linux host (no macOS);
 there HailoRT and the HEFs in `models/hailo/` replace the Mac models ([plan](docs/STAGE2_PORT.md)).
-Model files are not committed: put the detector ONNX in `models/yolox_l_leaky/` (source and
-checksums in [docs/MODELS.md](docs/MODELS.md)); the VLM downloads from Hugging Face on first use.
+Model files are not committed: put the detector ONNX in `models/yolox_l_leaky/` and, for the optional
+classifier, the CLIP ONNX in `models/clip_vit_b_16/` (sources in [docs/MODELS.md](docs/MODELS.md)); the VLM
+downloads from Hugging Face on first use.
 
 ```bash
 brew install ffmpeg

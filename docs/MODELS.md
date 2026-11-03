@@ -9,7 +9,7 @@ we could not confirm is marked **unverified**. Licenses: [THIRD_PARTY_NOTICES.md
 | Detector (dog + couch, COCO-80) | YOLOX-L, leaky-ReLU variant (`yolox_l_leaky`) | Hailo Model Zoo pretrained ONNX, onnxruntime 1.28 (CoreML or CPU); `models/yolox_l_leaky/`, provenance and checksums in its `PROVENANCE.md` | the HEF of the same weights, `models/hailo/yolox_l_leaky.hef` | Apache-2.0 |
 | Tracker | ByteTrack, vendored (`src/core/bytetrack/`) | host CPU | host CPU | MIT; Kalman filter Apache-2.0 (this project) |
 | VLM judge (verdict + visual assessment) | Qwen2-VL-2B-Instruct | [`mlx-community/Qwen2-VL-2B-Instruct-4bit`](https://huggingface.co/mlx-community/Qwen2-VL-2B-Instruct-4bit) @ `01af461`, MLX 4-bit, 1.25 GB (*local*) | Hailo GenAI HEF, A8W4, 336×336, `models/hailo/Qwen2-VL-2B-Instruct.hef` | Apache-2.0 |
-| Optional classifier backbone (`vlm.backend = "probe"` / `"either"`) | OpenAI CLIP ViT-B/16 image encoder, frozen | [`openai/clip-vit-base-patch16`](https://huggingface.co/openai/clip-vit-base-patch16) @ `57c2164` via transformers | `clip_vit_b_16` image-encoder HEF, 224×224 | MIT (openai/CLIP) |
+| Optional classifier backbone (`vlm.backend = "probe"` / `"either"`) | OpenAI CLIP ViT-B/16 image encoder, frozen | Hailo Model Zoo pretrained ONNX, onnxruntime CPU (~40 ms per crop); `models/clip_vit_b_16/`, same weights as [`openai/clip-vit-base-patch16`](https://huggingface.co/openai/clip-vit-base-patch16), checksums in its `PROVENANCE.md` | `clip_vit_b_16` image-encoder HEF, 224×224 | MIT (openai/CLIP) |
 | Optional classifier head | logistic regression (ours), `mcam-train` | host CPU | host CPU | this repo |
 
 No classifier is shipped: the Stage I head (`archive/stage1/classifier.json`) was trained on

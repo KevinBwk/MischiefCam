@@ -13,7 +13,7 @@ import json
 
 from . import labels as L
 from .config import resolve
-from .probe import DEFAULT_EMBED_MODEL, SAMPLER_VERSION, CLIPEmbedder, build_dataset, make_sampler, save_classifier, train_and_evaluate
+from .probe import DEFAULT_EMBED_MODEL, SAMPLER_VERSION, build_dataset, make_embedder, make_sampler, save_classifier, train_and_evaluate
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -23,7 +23,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--set", action="append", metavar="FOLDER:LABELS",
                     help="train on several folders (repeatable); overrides --folder/--labels")
     ap.add_argument("--out", default="models/classifier.json")
-    ap.add_argument("--embed-model", default=DEFAULT_EMBED_MODEL)
+    ap.add_argument("--embed-model", default=DEFAULT_EMBED_MODEL,
+                    help="hailo-zoo/clip_vit_b_16 (ONNX, default) or a Hugging Face CLIP/SigLIP id (needs --extra hf)")
     ap.add_argument("--crop", default="contact", choices=["animal", "contact", "union"],
                     help="must match [vlm].crop at run time (the pipeline gives the classifier the same crop)")
     ap.add_argument("--fps", type=float, default=2.0, help="frames sampled per second inside labeled segments")
@@ -46,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     # crops depend on the detector, so each backend has its own embedding cache
     backend = det_cfg.get("backend", "yolox")
     cache_key = f"{args.crop}-{SAMPLER_VERSION}-{backend}"
-    embedder = CLIPEmbedder(args.embed_model)
+    embedder = make_embedder(args.embed_model)
     clips = []
     for folder, lab in pairs:
         labels = L.load(resolve(lab))

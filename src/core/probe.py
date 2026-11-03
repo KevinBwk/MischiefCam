@@ -25,7 +25,9 @@ import numpy as np
 
 from .types import VLMRequest, VLMResult
 
-DEFAULT_EMBED_MODEL = "openai/clip-vit-base-patch16"  # same family as Hailo zoo clip_vit_b_16 (HEF equivalence to verify)
+ONNX_CLIP_ID = "hailo-zoo/clip_vit_b_16"  # Hailo Model Zoo ONNX of its clip_vit_b_16 HEF (same weights as openai/clip-vit-base-patch16)
+ONNX_CLIP_PATH = "models/clip_vit_b_16/clip_vit_b_16.onnx"  # git-ignored; source and checksums in docs/MODELS.md
+DEFAULT_EMBED_MODEL = ONNX_CLIP_ID
 
 
 # --------------------------------------------------------------------------- embeddings
@@ -35,8 +37,54 @@ class Embedder(Protocol):
     def embed(self, images: list) -> np.ndarray: ...  # (N, D) float32, L2-normalised
 
 
+def make_embedder(model_id: str = DEFAULT_EMBED_MODEL) -> Embedder:
+    """The ONNX CLIP (default, no torch) or a Hugging Face checkpoint (needs the `hf` extra)."""
+    if model_id == ONNX_CLIP_ID:
+        from .config import resolve
+
+        return OnnxCLIPEmbedder(str(resolve(ONNX_CLIP_PATH)))
+    return CLIPEmbedder(model_id)
+
+
+class OnnxCLIPEmbedder:
+    """CLIP ViT-B/16 image encoder from the Hailo Model Zoo ONNX, on onnxruntime (CPU).
+
+    Preprocessing follows the Hailo HEF (`HailoCLIPEmbedder`): the whole image resized straight to
+    224x224 with PIL bicubic, no centre crop. The ONNX has no normalisation inside, so the CLIP
+    mean / std is applied here. Embeddings therefore differ from the HEF's only by quantisation.
+    """
+
+    SIZE = 224
+    DIM = 512
+    MEAN = np.array([0.48145466, 0.4578275, 0.40821073], dtype=np.float32)  # CLIP image normalisation
+    STD = np.array([0.26862954, 0.26130258, 0.27577711], dtype=np.float32)
+
+    def __init__(self, path: str = ONNX_CLIP_PATH):
+        import onnxruntime as ort
+
+        self.model_id = ONNX_CLIP_ID  # keys the embedding cache and is recorded in classifier.json
+        # CPU only, named explicitly so no other execution provider is tried
+        self.session = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
+        self.input_name = self.session.get_inputs()[0].name
+
+    def _prepare(self, image) -> np.ndarray:
+        from PIL import Image
+
+        img = image.convert("RGB").resize((self.SIZE, self.SIZE), Image.BICUBIC)
+        x = (np.asarray(img, dtype=np.float32) / 255.0 - self.MEAN) / self.STD
+        return np.ascontiguousarray(x.transpose(2, 0, 1)[None])  # 1x3x224x224
+
+    def embed(self, images: list) -> np.ndarray:
+        if not images:
+            return np.zeros((0, self.DIM), dtype=np.float32)
+        feats = np.vstack([self.session.run(None, {self.input_name: self._prepare(im)})[0] for im in images])  # batch 1 model
+        return feats / np.linalg.norm(feats, axis=1, keepdims=True).clip(min=1e-8)
+
+
 class CLIPEmbedder:
-    def __init__(self, model_id: str = DEFAULT_EMBED_MODEL, device: str = "mps"):
+    """Any CLIP or SigLIP checkpoint through transformers + torch (optional: `uv sync --extra hf`)."""
+
+    def __init__(self, model_id: str = "openai/clip-vit-base-patch16", device: str = "mps"):
         import torch
         from transformers import AutoImageProcessor, AutoModel
 
@@ -448,7 +496,7 @@ class ProbeBackend:
         self.threshold = float(data["threshold"])
         self.k = int(data.get("episode_rule", {}).get("k", 2))
         self.probe = LogisticProbe(np.array(data["weights"], dtype=np.float32), float(data["bias"]))
-        self.embedder = embedder or CLIPEmbedder(data["embedding_model"])
+        self.embedder = embedder or make_embedder(data["embedding_model"])
 
     def infer(self, request: VLMRequest) -> VLMResult:
         """One frame: p >= threshold. Several frames: at least k of them (k from training, capped at n)."""

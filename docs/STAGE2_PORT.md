@@ -17,10 +17,10 @@ they have **not run on the device yet**.
 | Detector (dog + couch, COCO-80) | YOLOX-L leaky, Hailo Model Zoo ONNX, onnxruntime (CoreML or CPU) | the same `yolox_l_leaky` as a Hailo-10H HEF (`HailoDetector`) | `detector.backend = "yolox"` / `"hailo"` |
 | Tracker | ByteTrack, vendored in `src/core/bytetrack/` (MIT; Kalman filter written independently) | the same, on the host CPU | `[detector.*] tracker` |
 | VLM judge (verdict + visual assessment) | Qwen2-VL-2B-Instruct, MLX 4-bit (`MLXVLMBackend`) | Hailo GenAI `Qwen2-VL-2B-Instruct` HEF, A8W4, 336×336 (`HailoVLMBackend`, `hailo_platform.genai`) | `vlm.backend = "mlx"` / `"hailo"` |
-| Optional classifier (`probe`, `either`) | CLIP ViT-B/16 image encoder + logistic head | `clip_vit_b_16` image-encoder HEF (`HailoCLIPEmbedder`) + the same head | `vlm.backend = "probe"` / `"either"`, `vlm.runtime` |
+| Optional classifier (`probe`, `either`) | CLIP ViT-B/16 image encoder, Hailo Model Zoo ONNX on onnxruntime (`OnnxCLIPEmbedder`, HEF preprocessing) + logistic head | `clip_vit_b_16` image-encoder HEF (`HailoCLIPEmbedder`) + the same head | `vlm.backend = "probe"` / `"either"`, `vlm.runtime` |
 | Zones, crops, state machine, events | host CPU | host CPU, unchanged | – |
 
-Detector and VLM use the same weights on both sides, so Mac results carry over except for
+Detector, VLM and CLIP use the same weights on both sides, so Mac results carry over except for
 quantisation effects. All Hailo backends share one `VDevice` (`src/core/hailo.py`) so the
 models are scheduled on one NPU; `[hailo] vlm_on_demand` loads the VLM only when it is asked
 and releases it after `idle_unload_s`, in case three models do not fit in device memory.

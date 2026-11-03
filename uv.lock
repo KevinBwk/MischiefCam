@@ -524,6 +524,10 @@ dependencies = [
     { name = "opencv-python" },
     { name = "pillow" },
     { name = "scipy" },
+]
+
+[package.optional-dependencies]
+hf = [
     { name = "torch" },
     { name = "transformers" },
 ]
@@ -542,9 +546,10 @@ requires-dist = [
     { name = "opencv-python" },
     { name = "pillow" },
     { name = "scipy" },
-    { name = "torch" },
-    { name = "transformers" },
+    { name = "torch", marker = "extra == 'hf'" },
+    { name = "transformers", marker = "extra == 'hf'" },
 ]
+provides-extras = ["hf"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest" }]
