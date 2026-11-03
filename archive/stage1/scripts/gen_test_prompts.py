@@ -1,6 +1,6 @@
 """Generate the held-out TEST set prompts (T01-T60): evaluated once, never trained or tuned on.
 
-    uv run python scripts/gen_test_prompts.py
+    uv run python archive/stage1/scripts/gen_test_prompts.py
     # writes prompts/test_set_prompts.{md,json} and prompts/test_damaged_sofa_prompts.{md,json}
 
 The set is deliberately shifted from every training prompt so it measures generalisation, not

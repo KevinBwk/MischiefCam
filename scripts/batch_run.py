@@ -3,8 +3,8 @@
 Labels come from the labeling tool's JSON (or a legacy {"<file name>": label} map);
 clips without a label are listed as "?". Example:
 
-    uv run python scripts/batch_run.py data/Pairs-Videos --labels data/labels_pairs.json \
-        --rois config/rois.auto.json --vlm either
+    uv run python scripts/batch_run.py data/dev-clips --labels data/labels_dev.json \
+        --rois config/rois.auto.json --vlm mlx
 
 Each clip gets its own folder under outputs/<batch-name>/. This is a dev check, not an evaluation:
 it reports per-clip outcomes and makes no accuracy claim.

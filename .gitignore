@@ -8,7 +8,7 @@ __pycache__/
 .hf_cache/
 .yolo_config/
 *.pt
-# Trained artifacts (classifier.json etc.): add a release version deliberately with git add -f
+# Model files and trained classifiers (see THIRD_PARTY_NOTICES.md for where models come from)
 models/
 *.onnx
 *.hef
@@ -16,15 +16,8 @@ models/
 # Camera-specific zones (your home layout) — share an example instead
 config/rois.json
 
-# Data and outputs: videos stay out; human labels are committed so results can be re-scored
-data/*
-!data/labels_videos.json
-!data/labels_medium.json
-!data/labels_wide.json
-!data/labels_hardneg.json
-!data/labels_pairs.json
-!data/labels_test.json
-!data/video_prompt_map.json
+# Data and outputs: videos stay out (Stage I labels are kept in archive/stage1/data/)
+data/
 outputs/
 runs/
 

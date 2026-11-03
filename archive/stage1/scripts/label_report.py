@@ -1,6 +1,6 @@
 """Compare blind labels with what each generation prompt asked for. Run AFTER labeling.
 
-    uv run python scripts/label_report.py --labels data/labels_videos.json --map data/video_prompt_map.json
+    uv run python archive/stage1/scripts/label_report.py --labels data/labels_videos.json --map data/video_prompt_map.json
 
 Shows counts, unlabeled clips, and every clip whose label differs from the prompt's expected label.
 A mismatch is not automatically a labeling error: generators often ignore parts of the prompt.
@@ -21,9 +21,9 @@ from core.config import resolve
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--labels", default="data/labels_videos.json")
-    ap.add_argument("--map", default="data/video_prompt_map.json")
-    ap.add_argument("--prompts", default="prompts/training_video_prompts.json")
+    ap.add_argument("--labels", default="archive/stage1/data/labels_videos.json")
+    ap.add_argument("--map", default="archive/stage1/data/video_prompt_map.json")
+    ap.add_argument("--prompts", default="archive/stage1/prompts/training_video_prompts.json")
     ap.add_argument("--folder", default="data/Videos")
     args = ap.parse_args()
 

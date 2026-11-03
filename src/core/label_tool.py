@@ -2,9 +2,9 @@
 
     uv run mcam-label --folder data/raw --labels data/labels.json
 
-Serves on 127.0.0.1 only. If a clip's file name starts with a prompt id (e.g. V012_...), the
-expected label from prompts/training_video_prompts.json is shown as a hint — the label you save
-should describe what is actually visible.
+Serves on 127.0.0.1 only. With --prompts, a clip whose file name starts with a prompt id (e.g.
+V012_...) shows that prompt's expected label as a hint (Stage I synthetic clips; see archive/stage1).
+The label you save should describe what is actually visible.
 """
 
 from __future__ import annotations
@@ -31,8 +31,8 @@ def find_clips(folder: Path) -> list[Path]:
     return sorted(p for p in folder.rglob("*") if p.suffix.lower() in VIDEO_EXT and not p.name.startswith("."))
 
 
-def load_hints(prompts_path: Path) -> dict[str, dict]:
-    if not prompts_path.exists():
+def load_hints(prompts_path: Path | None) -> dict[str, dict]:
+    if prompts_path is None or not prompts_path.exists():
         return {}
     data = json.loads(prompts_path.read_text(encoding="utf-8"))
     return {p["id"]: {"label": p["label"], "behavior": p["behavior"], "target": p.get("target", ""),
@@ -52,7 +52,7 @@ def guess_hint(name: str, hints: dict[str, dict]) -> dict | None:
 
 
 class LabelState:
-    def __init__(self, folder: Path, labels_path: Path, prompts_path: Path, suggest_path: Path | None = None):
+    def __init__(self, folder: Path, labels_path: Path, prompts_path: Path | None, suggest_path: Path | None = None):
         self.folder = folder
         self.labels_path = labels_path
         self.clips = find_clips(folder)
@@ -189,14 +189,14 @@ def make_server(state: LabelState, port: int) -> ThreadingHTTPServer:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Label clips: time segments + positive/negative/uncertain.")
-    ap.add_argument("--folder", default="data/Videos")
-    ap.add_argument("--labels", default="data/labels_videos.json")
-    ap.add_argument("--prompts", default="prompts/training_video_prompts.json")
+    ap.add_argument("--folder", required=True)
+    ap.add_argument("--labels", required=True)
+    ap.add_argument("--prompts", help="prompt JSON whose expected labels are shown as hints (optional)")
     ap.add_argument("--suggest", help="AI pre-label JSON to offer as suggestions (omit for blind labeling)")
     ap.add_argument("--port", type=int, default=8766)
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args(argv)
-    state = LabelState(resolve(args.folder), resolve(args.labels), resolve(args.prompts),
+    state = LabelState(resolve(args.folder), resolve(args.labels), resolve(args.prompts) if args.prompts else None,
                        resolve(args.suggest) if args.suggest else None)
     server, port = bind_free_port(lambda p: make_server(state, p), args.port)
     url = f"http://127.0.0.1:{port}/"

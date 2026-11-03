@@ -15,8 +15,8 @@ third-party code, models and packages it uses, with their licenses. Last reviewe
 | Model | Used for | License | Source |
 |---|---|---|---|
 | YOLOX-L, leaky-ReLU variant (`yolox_l_leaky`) | Dog and sofa detection (`detector.backend = "yolox"`) | Apache-2.0 | Hailo Model Zoo (MIT) pretrained ONNX of its Hailo-10H HEF; YOLOX code by Megvii, Apache-2.0. Hailo lists the model as Apache-2.0; no separate weights license is published |
-| CLIP ViT-B/16 (`openai/clip-vit-base-patch16`) | Image embeddings for the chewing classifier | MIT (openai/CLIP) | The Hugging Face model card has no license field; the source repository is MIT |
-| Qwen2-VL-2B-Instruct (`mlx-community/Qwen2-VL-2B-Instruct-4bit` on Mac) | Second-opinion judge and visual assessment | Apache-2.0 | Qwen / Alibaba; MLX 4-bit conversion by mlx-community |
+| CLIP ViT-B/16 (`openai/clip-vit-base-patch16`) | Image embeddings for the optional chewing classifier (not loaded by default) | MIT (openai/CLIP) | The Hugging Face model card has no license field; the source repository is MIT |
+| Qwen2-VL-2B-Instruct (`mlx-community/Qwen2-VL-2B-Instruct-4bit` on Mac, Hailo GenAI HEF on the UGen300) | Default judge and visual assessment | Apache-2.0 | Qwen / Alibaba; MLX 4-bit conversion by mlx-community |
 
 The detector was trained on COCO 2017; the license terms of that dataset were not reviewed.
 
@@ -45,8 +45,8 @@ produced during the review and is available on request.
   `--enable-gpl --enable-version3` and linked to x264 / x265 (GPL), although the wheel's own
   third-party notice describes FFmpeg as LGPL-2.1. MischiefCam uses OpenCV to read video files and
   cameras. The repository ships source code only and does not redistribute these binaries.
-- **Ultralytics (Stage I only).** `detector.backend = "ultralytics"` (YOLOv8 code and weights) is
-  AGPL-3.0. It is an optional extra (`uv sync --extra stage1`), not installed by default and not part
-  of the product.
+- **Ultralytics (Stage I only).** The Stage I detector (YOLOv8 code and weights) is AGPL-3.0. It is
+  not a dependency of this project; a wrapper for it is kept in `archive/stage1/` to reproduce Stage I
+  results and needs Ultralytics installed separately. It is not part of the product.
 - **NVIDIA wheels.** On Linux, `torch` installs NVIDIA CUDA libraries under NVIDIA's license. A
   CPU-only torch build avoids them; Stage II runs CLIP on the Hailo-10H instead.

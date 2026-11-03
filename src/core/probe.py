@@ -313,7 +313,7 @@ def build_dataset(
 
     if "Test-Videos" in Path(folder).parts and os.environ.get("MCAM_ALLOW_TEST_SET") != "1":
         raise ValueError(f"{folder} is the held-out test set: it must not be used for training or tuning "
-                         "(see prompts/test_set_prompts.md). Evaluate it once with the full pipeline instead.")
+                         "(see archive/stage1/prompts/test_set_prompts.md). Evaluate it once with the full pipeline instead.")
     clips = []
     for rel, entry in sorted(labels["clips"].items()):
         lab = L.clip_label(entry)

@@ -5,13 +5,10 @@
 target_fps = 5.0           # frames sampled per second of video
 
 [detector]
-backend = "yolox"          # "yolox" (Stage II, permissive licenses) | "ultralytics" (Stage I, AGPL-3.0); next: "hailo"
-model = "models/yolov8m.pt"  # backend = "ultralytics" only; git-ignored
-device = "mps"             # backend = "ultralytics" only: "mps" | "cpu"
+backend = "yolox"          # "yolox" (onnxruntime on the host) | "hailo" (Hailo-10H on the UGen300)
 target_classes = ["dog"]   # COCO class names
 context_classes = ["couch"]  # detected in the same pass, used only to aim the "contact" crop
 min_score = 0.35
-tracker = "bytetrack.yaml"  # backend = "ultralytics" only
 
 [detector.yolox]           # backend = "yolox": Apache-2.0 detector + vendored MIT ByteTrack (Stage II licensing)
 model = "models/yolox_l_leaky/yolox_l_leaky.onnx"  # Hailo Model Zoo pretrained ONNX of its Hailo-10H HEF; git-ignored, see PROVENANCE.md
@@ -44,7 +41,8 @@ vlm_confirmations = 1      # >1: VLM must say "suspect" that many times in a row
 confirm_gap_s = 1.0        # re-look this soon to confirm a first VLM "suspect"
 
 [vlm]
-backend = "either"         # "mlx" (VLM) | "probe" (trained classifier) | "either" (probe OR VLM) | "fake" | Stage II: "hailo" (VLM on the UGen300)
+backend = "mlx"            # "mlx" (VLM) | "hailo" (VLM on the UGen300) | "probe" (trained classifier) | "either" (probe OR VLM) | "fake"
+                           # "probe" / "either" need a classifier trained with mcam-train; the Stage I one (archive/stage1) was trained on synthetic clips
 runtime = "mlx"            # where "either"/"probe" run CLIP and the VLM: "mlx" (Mac) | "hailo" (UGen300; re-train the classifier on HEF embeddings)
 hailo_hef = "models/hailo/Qwen2-VL-2B-Instruct.hef"  # runtime/backend "hailo": VLM HEF (git-ignored)
 hailo_clip_hef = "models/hailo/clip_vit_b_16_image_encoder.hef"  # runtime "hailo": CLIP image encoder HEF (git-ignored)

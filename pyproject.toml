@@ -16,11 +16,6 @@ dependencies = [
     "mlx-vlm; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
 
-[project.optional-dependencies]
-# Stage I detector backend only (detector.backend = "ultralytics"). AGPL-3.0: not part of the
-# default install and not for redistribution with the product.
-stage1 = ["ultralytics"]
-
 [dependency-groups]
 dev = ["pytest"]
 

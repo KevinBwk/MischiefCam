@@ -1,7 +1,7 @@
 """Demo view for screen recording: live overlay + Michelle's notifications, served on 127.0.0.1.
 
-    uv run mcam-demo --playlist demo/playlist.json            # several clips with captions
-    uv run mcam-demo --video data/Videos/v4.mp4                # one clip
+    uv run mcam-demo --playlist my_playlist.json              # several clips with captions
+    uv run mcam-demo --video data/clip.mp4                     # one clip
     uv run mcam-demo --camera 0                                # live camera (index or rtsp/http URL)
 
 The page opens paused so you can start the screen recording first; press Start (or Space).
@@ -445,7 +445,7 @@ def main(argv: list[str] | None = None) -> int:
     src.add_argument("--camera", help="live camera: device index or rtsp/http URL")
     ap.add_argument("--caption", help="caption for --video/--camera")
     ap.add_argument("--rois", help="zone file for items without their own (default: auto zone = detected couch boxes)")
-    ap.add_argument("--vlm", default="either", choices=["mlx", "probe", "either", "fake"])
+    ap.add_argument("--vlm", default="mlx", choices=["mlx", "probe", "either", "fake"])
     ap.add_argument("--config")
     ap.add_argument("--fps", type=float, default=10.0, help="processing / display rate")
     ap.add_argument("--loop", action="store_true")

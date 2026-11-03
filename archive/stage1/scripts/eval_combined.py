@@ -2,8 +2,8 @@
 
 Needs the VLM batch summaries in outputs/eval_<view><suffix> and cached embeddings (scripts/exp_embed.py or eval_probe.py).
 
-    uv run python scripts/eval_combined.py _ct _ct2 _ct3 --crop contact --fpr 0.04   # VLM numbers = mean of the runs
-    uv run python scripts/eval_combined.py _az _az2 _az3 --crop contact --fpr 0.05 --zone couch
+    uv run python archive/stage1/scripts/eval_combined.py _ct _ct2 _ct3 --crop contact --fpr 0.04   # VLM numbers = mean of the runs
+    uv run python archive/stage1/scripts/eval_combined.py _az _az2 _az3 --crop contact --fpr 0.05 --zone couch
 
 --zone couch applies the auto protected zone to the classifier as the pipeline does: a sampled frame
 can only count toward an alert if the dog's expanded box overlaps the locked couch zone (grow-only,
@@ -25,11 +25,11 @@ ap.add_argument("--crop", default="animal", help="classifier crop the embeddings
 ap.add_argument("--fpr", type=float, default=0.02, help="classifier frame FP budget for the threshold")
 ap.add_argument("--zone", choices=["couch"], help="apply the auto protected zone (detected couch) to the classifier")
 args = ap.parse_args()
-SETS = [("close", "data/Videos", "data/labels_videos.json", "eval_close"),
-        ("medium", "data/Medium-Videos", "data/labels_medium.json", "eval_medium"),
-        ("wide", "data/Wide-Videos", "data/labels_wide.json", "eval_wide"),
-        ("hardneg", "data/HardNeg-Videos", "data/labels_hardneg.json", "eval_hardneg"),
-        ("pairs", "data/Pairs-Videos", "data/labels_pairs.json", "eval_pairs")]
+SETS = [("close", "data/Videos", "archive/stage1/data/labels_videos.json", "eval_close"),
+        ("medium", "data/Medium-Videos", "archive/stage1/data/labels_medium.json", "eval_medium"),
+        ("wide", "data/Wide-Videos", "archive/stage1/data/labels_wide.json", "eval_wide"),
+        ("hardneg", "data/HardNeg-Videos", "archive/stage1/data/labels_hardneg.json", "eval_hardneg"),
+        ("pairs", "data/Pairs-Videos", "archive/stage1/data/labels_pairs.json", "eval_pairs")]
 clips, view, truth = [], {}, {}
 vlm_runs = [{} for _ in args.suffixes]
 for v, folder, lab, batch in SETS:
@@ -54,7 +54,7 @@ if args.zone:
         need = [t for t in c.times if f"{c.clip}|{t:.3f}" not in known]
         if need:
             if det is None:
-                from core.detector import UltralyticsDetector
+                from ultralytics_detector import UltralyticsDetector  # needs PYTHONPATH=src:archive/stage1
                 det = UltralyticsDetector(str(resolve("models/yolov8m.pt")), "mps", ["dog", "couch"])
             cap = cv2.VideoCapture(str(resolve(c.clip)))
             zone = []  # locked, grow-only couch zone for this clip, in time order

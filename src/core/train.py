@@ -18,8 +18,8 @@ from .probe import DEFAULT_EMBED_MODEL, SAMPLER_VERSION, CLIPEmbedder, build_dat
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Train the chewing classifier (linear probe on CLIP embeddings).")
-    ap.add_argument("--folder", default="data/Videos")
-    ap.add_argument("--labels", default="data/labels_videos.json")
+    ap.add_argument("--folder", help="clip folder (with --labels; or use --set)")
+    ap.add_argument("--labels", help="labels JSON for --folder")
     ap.add_argument("--set", action="append", metavar="FOLDER:LABELS",
                     help="train on several folders (repeatable); overrides --folder/--labels")
     ap.add_argument("--out", default="models/classifier.json")
@@ -39,11 +39,13 @@ def main(argv: list[str] | None = None) -> int:
     from .detector import make_detector
 
     pairs = [tuple(s.split(":", 1)) for s in args.set] if args.set else [(args.folder, args.labels)]
+    if not args.set and not (args.folder and args.labels):
+        raise SystemExit("give --set FOLDER:LABELS (repeatable) or both --folder and --labels")
     det_cfg = load_config(args.config)["detector"]
     detector = make_detector(det_cfg, ["dog", "couch"])
-    # crops depend on the detector: keep the Stage I cache key for ultralytics, separate keys otherwise
+    # crops depend on the detector, so each backend has its own embedding cache
     backend = det_cfg.get("backend", "yolox")
-    cache_key = f"{args.crop}-{SAMPLER_VERSION}" + ("" if backend == "ultralytics" else f"-{backend}")
+    cache_key = f"{args.crop}-{SAMPLER_VERSION}-{backend}"
     embedder = CLIPEmbedder(args.embed_model)
     clips = []
     for folder, lab in pairs:

@@ -1,6 +1,6 @@
 """Compare two label files (e.g. human vs AI pre-labels) on the clips they share.
 
-    uv run python scripts/compare_labels.py data/labels_videos.json data/labels_ai.json
+    uv run python archive/stage1/scripts/compare_labels.py data/labels_videos.json data/labels_ai.json
 
 Reports clip-level agreement (positive / negative / uncertain), time-level agreement on a
 0.25 s grid (only where both files have a label), a confusion table, and every disagreement.

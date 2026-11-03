@@ -4,9 +4,7 @@
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
 
 export HF_HOME="$PROJECT_ROOT/.hf_cache"            # Hugging Face models
-export YOLO_CONFIG_DIR="$PROJECT_ROOT/.yolo_config"  # Ultralytics settings + fonts
 export HF_HUB_DISABLE_TELEMETRY=1
-export YOLO_OFFLINE=1                                 # Ultralytics: skip online checks where supported
 
 if [ "$1" = "--offline" ]; then
   # Use after models are downloaded: any network access by HF becomes an error.
@@ -20,4 +18,3 @@ if [ -f "$PROJECT_ROOT/.venv/bin/activate" ]; then
   source "$PROJECT_ROOT/.venv/bin/activate"
 fi
 echo "[env] HF_HOME=$HF_HOME"
-echo "[env] YOLO_CONFIG_DIR=$YOLO_CONFIG_DIR"

@@ -1,7 +1,7 @@
 """Build timestamped frame sheets for clips that still need an AI pre-label.
 
-    uv run python scripts/make_label_sheets.py data/Videos --ai data/labels_ai.json
-    uv run python scripts/make_label_sheets.py data/Medium-Videos --ai data/labels_ai_medium.json
+    uv run python archive/stage1/scripts/make_label_sheets.py data/Videos --ai data/labels_ai.json
+    uv run python archive/stage1/scripts/make_label_sheets.py data/Medium-Videos --ai data/labels_ai_medium.json
 
 Each sheet is a 4x4 grid of frames every 0.5 s (0.25 s, 0.75 s, ...), written to
 outputs/ai_label/<folder>/<clip>.jpg. Clips already present in the --ai file are skipped,

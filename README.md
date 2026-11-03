@@ -4,116 +4,80 @@
 > Alerts come from **Michelle**, the app's friendly mascot.
 
 Built for the **ASUS UGen AI League** (Battlefield Lightning, ASUS UGen300 / Hailo-10H).
-Stage I (this repo) runs on a Mac; Stage II ports the same pipeline to the UGen300
+Development runs on a Mac; Stage II runs the same pipeline on the UGen300
 ([plan](docs/STAGE2_PORT.md)). *Product name is provisional; see [`config/branding.toml`](config/branding.toml).*
 
-**Demo video:** [youtu.be/M-MiTSTHQsw](https://youtu.be/M-MiTSTHQsw) · **Evaluation protocol:** [eval/README.md](eval/README.md) ·
-**Models:** [docs/MODELS.md](docs/MODELS.md)
+**Stage I demo video:** [youtu.be/M-MiTSTHQsw](https://youtu.be/M-MiTSTHQsw) · **Models:** [docs/MODELS.md](docs/MODELS.md) ·
+**Stage II plan:** [docs/STAGE2_PORT.md](docs/STAGE2_PORT.md)
 
 ## Why
 
 Pet cameras already send "dog activity" or generic behaviour alerts, and smart cameras can
 describe scenes in the cloud for a monthly fee. What owners actually want to know is narrower:
 *is the dog damaging the thing I care about, right now?* MischiefCam watches a zone the owner
-protects (Stage I: the sofa), decides whether the dog is **chewing it** rather than resting,
+protects (the sofa), decides whether the dog is **chewing it** rather than resting,
 sniffing or chewing its own toy, and only then raises an alert with a snapshot and a short visual
-assessment (on screen in Stage I; phone push in Stage II). Inference runs entirely on the local
+assessment (on screen today; phone push planned). Inference runs entirely on the local
 device (no cloud inference, no subscription); only the alert itself is meant to leave the device.
 
-## Results
+## Status (Stage II, 2026-11-03)
 
-All numbers come from **AI-generated video** (see [Data](#data)). Development numbers are
-optimistic because every setting was chosen on those clips; the held-out test set is the honest one.
+| Item | Status |
+|---|---|
+| Video / camera source, YOLOX-L detector + vendored ByteTrack, protected zones (drawn, or auto = detected couch), episode state machine | implemented, unit-tested, runs on real clips on the Mac |
+| Qwen2-VL-2B judge (verdict + visual assessment), alert card, demo view | implemented; default judge |
+| Hailo-10H backends (detector, VLM, optional CLIP) on one shared NPU device | implemented against HailoRT 5.x, tested with mocks only; **not yet run on a UGen300** |
+| Optional CLIP classifier (`probe`, `either`) | code kept; no Stage II classifier trained yet |
+| Latency instrumentation (raw per-stage timings, P50 / P95) | implemented |
+| Real-footage evaluation (alerts, false alerts per hour) | planned, on consented real footage ([plan](docs/STAGE2_PORT.md#plan)) |
 
-| | Caught | False alerts |
-|---|---|---|
-| **Held-out test set**, 55 clips (frozen model, labelled blind, run once) | **14 / 21 (67%)** | **3 / 34 (9%)** |
-| Zone-only baseline on the same set (alert whenever a dog stays in the zone) | 21 / 21 | 32 / 34 (94%) |
-| Development set, 111 clips, auto sofa zone (mean of 20 scene-grouped CV splits × 3 VLM runs) | 29.6 / 39 (76%) | 4.7 / 72 (7%) |
-| Contrast pairs, scored blind before training (sofa vs look-alike, same scene) | 8 / 10 | 1 / 10 |
+On the Mac (M4 Pro, 2026-11-03, four real clips): detector P50 ≈ 26–29 ms per frame (YOLOX-L on
+CoreML), VLM verdict P50 ≈ 375 ms. These are development checks, not evaluation results.
 
-Latency on the Stage I prototype: MacBook Pro (Mac16,8), Apple M4 Pro, 24 GB; `mcam-demo`
-real-time playback of the 20 contrast-pair clips at 10 FPS, warm-up excluded
-([raw report](eval/results/latency_mac_realtime_either.json)):
-
-| Stage | Samples | P50 | P95 |
-|---|---|---|---|
-| Detector (YOLOv8m + ByteTrack, per frame) | 1180 | 28 ms | 57 ms |
-| Classifier (CLIP ViT-B/16 + linear head, per review) | 47 | 20 ms | 22 ms |
-| VLM verdict (Qwen2-VL-2B, 4-bit MLX) | 38 | 421 ms | 435 ms |
-| VLM visual assessment (after a classifier alert) | 8 | 626 ms | 683 ms |
-| Chewing starts → first alert (contrast-pair development clips, media time, `batch_run`) | 9 | 2.7 s | 5.2 s |
-| Chewing starts → first alert, held-out test set (caught clips, media time) | 14 | 3.96 s | 6.46 s |
-
-The alert delay includes the deliberate 2-second dwell before the first review. Running the same
-clips with the VLM as the only judge made the detector *slower* (P50 43 ms, P95 77 ms;
-[report](eval/results/latency_mac_realtime_vlm_only.json)): the VLM shares the GPU with YOLO, so
-letting the cheap classifier decide first also keeps detection smooth. (Two sequential runs, not
-interleaved; treat the difference as indicative.)
-
-Hailo-10H figures are vendor numbers until measured on the device: see [STAGE2_PORT.md](docs/STAGE2_PORT.md).
+**Stage I results** (14 / 21 chewing clips caught, 3 / 34 false alerts on a held-out set of 55 clips) were
+measured on AI-generated clips with a YOLOv8m detector; they are kept with their protocol in
+[archive/stage1/](archive/stage1/README.md) and are not Stage II numbers.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    CAM["Camera or video<br/>(host)"] --> DET["YOLOv8m + ByteTrack<br/>dog, couch<br/>(NPU in Stage II)"]
+    CAM["Camera or video<br/>(host)"] --> DET["YOLOX-L + ByteTrack<br/>dog, couch<br/>(NPU on the UGen300)"]
     DET --> ZONE["Protected zone: drawn once,<br/>or auto = detected couch<br/>+ episode state machine<br/>dwell 2 s, re-look, cooldown<br/>(host CPU)"]
-    ZONE -->|review| CROP["Crops on host CPU<br/>contact crop: dog ∩ couch<br/>animal crop: whole dog"]
-    CROP --> CLF["CLIP ViT-B/16 + linear head<br/>~20 ms on Mac<br/>(NPU in Stage II)"]
-    CLF -->|suspect| ALERT["Alert + snapshot<br/>Michelle notification"]
-    CLF -->|normal| VLM["Qwen2-VL-2B verdict<br/>(NPU in Stage II)"]
-    VLM -->|suspect| ALERT
-    ALERT -->|classifier alerts| EXPL["Qwen2-VL visual assessment<br/>updates the same card"]
+    ZONE -->|review| CROP["Crop of the dog<br/>(host CPU)"]
+    CROP --> VLM["Qwen2-VL-2B verdict<br/>chewing / normal / can't tell<br/>(NPU on the UGen300)"]
+    VLM -->|suspect| ALERT["Alert + snapshot<br/>Michelle notification<br/>+ visual assessment"]
 ```
 
-- **Two judges, cheap one first.** A linear classifier on frozen CLIP embeddings decides most
-  alerts in milliseconds; the VLM is asked only when the classifier says "normal", and catches
-  some extra cases. Either one saying "suspect" raises the alert.
-- **Contact crop.** The classifier sees a zoom on where the dog's box meets the couch box, so the
-  mouth and the cushion fill the 224 px input instead of a few patches (development, 91 clips:
-  17.4 → 21.6 positives caught while false alerts fell from 4.5 to 3.0).
+- **Zone first, judge second.** Nothing is judged until a dog has stayed in the protected zone
+  for 2 seconds, so a dog walking past the sofa never reaches the VLM.
 - **Honest uncertainty.** "Can't tell" is never turned into "normal" or "yes": the card says
   *Limited view of the mouth — check the snapshot* unless the VLM reports visible evidence.
+- **Same models on both sides.** The Mac runs the YOLOX ONNX and Qwen2-VL-2B that Hailo compiles
+  into its Hailo-10H HEFs, so development on the Mac carries over to the UGen300.
 - **Built to port.** Detector, embedder, VLM and frame source are protocols
-  (`src/core/detector.py`, `probe.py`, `vlm.py`, `sources.py`); Stage II adds Hailo backends.
+  (`src/core/detector.py`, `probe.py`, `vlm.py`, `sources.py`); the Hailo backends sit behind them.
+- **Optional cheap judge.** A linear classifier on frozen CLIP embeddings (`vlm.backend =
+  "either"`) can decide first in milliseconds and ask the VLM only when it says "normal". It
+  needs a classifier trained on Stage II data.
 
 ## Data
 
-- **Synthetic clips** made from the prompts in `prompts/` (close, medium and wide CCTV-style
-  views, hard negatives, contrast pairs). Every demo clip is marked
-  "synthetic clip — pre-recorded video, live inference".
-- **Labels** are human, time-segmented, mostly blind (`data/labels_*.json`); the rule is in
-  [eval/README.md](eval/README.md).
-- **Held-out test set** prompts deliberately use breeds, sofas, rooms, camera placements and
-  wording that never appear in the training prompts, to test generalisation beyond one generator style.
-- **Limitations:** real footage so far is a preliminary check only (six short clips, no false
-  alerts; [details](eval/README.md#preliminary-real-home-check-after-the-test-set)); one generator;
-  8-second clips. False alerts per hour on
-  real daily footage are part of the Stage II validation plan.
-- **Auto zone risk:** evaluation and demo clips protect every couch the detector finds. In one clip
-  (w09) it also boxed a corner with a dog bed as a second "sofa", so a dog resting in its bed is
-  judged as if it were on the sofa (the judge still has to say "chewing" to alert). A home camera
-  should use a zone confirmed by the owner (draw once with `mcam-roi`; Stage II: auto-detect, then
-  confirm or adjust).
-
-## Status
-
-| Item | Status |
-|---|---|
-| Video / camera source, YOLOv8m + ByteTrack, protected zones (drawn, or auto = detected couch), episode state machine | implemented, unit-tested |
-| CLIP classifier (contact crop) + Qwen2-VL-2B, "either" judge | implemented, evaluated on 111 development clips |
-| Alert card with asynchronous VLM visual assessment, demo view | implemented, tested in the demo |
-| Latency instrumentation (raw per-stage timings, P50 / P95) | implemented |
-| Held-out test set (55 clips), zone-only baseline | run once on 2026-10-26 ([details](eval/README.md#held-out-test-results-2026-10-26)) |
-| Hailo-10H backends on UGen300 | planned (Stage II, [plan](docs/STAGE2_PORT.md)) |
+- **Stage II** develops and evaluates on real footage recorded with the owners' consent. That
+  footage is private and is not committed.
+- **Stage I** used AI-generated clips (Google Flow). Google's terms do not allow using them to
+  develop machine-learning models, so they are not used in Stage II; their prompts and labels are
+  in [archive/stage1/](archive/stage1/README.md).
+- **Auto zone risk:** the auto zone protects every couch the detector finds, which can include a
+  dog bed or other furniture. A home camera should use a zone confirmed by the owner (draw once
+  with `mcam-roi`).
 
 ## License
 
 MischiefCam's own code is licensed under the [Apache License 2.0](LICENSE).
 Third-party code, models and packages keep their own licenses: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-The default detector is YOLOX (Apache-2.0) with a vendored ByteTrack (MIT). The Stage I detector, Ultralytics
-YOLOv8 (AGPL-3.0), remains only as an optional extra (`uv sync --extra stage1`) and is not part of the product.
+The detector is YOLOX (Apache-2.0) with a vendored ByteTrack (MIT). The Stage I detector, Ultralytics
+YOLOv8 (AGPL-3.0), is not a dependency; its wrapper is kept only in `archive/stage1/`.
 
 ---
 
@@ -121,8 +85,10 @@ YOLOv8 (AGPL-3.0), remains only as an optional extra (`uv sync --extra stage1`) 
 
 ### Setup (macOS, Apple Silicon)
 
-Stage I runs on macOS (Apple Silicon). The UGen300 needs a Windows or Linux host (no macOS), so
-Stage II moves to a PC or mini PC ([plan](docs/STAGE2_PORT.md)).
+Development runs on macOS (Apple Silicon). The UGen300 needs a Windows or Linux host (no macOS);
+there HailoRT and the HEFs in `models/hailo/` replace the Mac models ([plan](docs/STAGE2_PORT.md)).
+Model files are not committed: put the detector ONNX in `models/yolox_l_leaky/` (source and
+checksums in [docs/MODELS.md](docs/MODELS.md)); the VLM downloads from Hugging Face on first use.
 
 ```bash
 brew install ffmpeg
@@ -132,7 +98,7 @@ uv run pytest -q
 uv run python scripts/smoke_models.py
 ```
 
-`scripts/env.sh` keeps model caches inside the project (`.hf_cache/`, `.yolo_config/`) and disables telemetry.
+`scripts/env.sh` keeps the model cache inside the project (`.hf_cache/`) and disables telemetry.
 After models are downloaded, `source scripts/env.sh --offline` makes any Hugging Face network access an error.
 
 ### Draw protected zones
@@ -146,26 +112,25 @@ Click **New zone**, click around the sofa, click the first point to close, name 
 **Forbidden** (alert) or **Allowed** (ignore), and **Save**. Zones are saved to `config/rois.json`
 (git-ignored: it is your home layout) in normalized coordinates.
 
-### Generate, label, train, evaluate
+### Label, train, evaluate
 
 | Step | Command | What it does |
 |---|---|---|
-| Prompts | `prompts/*` | CCTV-style prompts per view, hard negatives, contrast pairs, held-out test set |
-| Label | `uv run mcam-label --folder data/Videos --labels data/labels_videos.json` | Local page: mark time segments positive / negative / uncertain. Blind unless `--suggest` is given |
-| Train | `uv run mcam-train --set FOLDER:LABELS ...` | CLIP embeddings of contact crops → logistic regression, scene-grouped CV, 5% frame false-alert budget → `models/classifier.json` |
-| Evaluate | `scripts/batch_run.py`, `scripts/eval_combined.py`, `scripts/latency_report.py` | See [eval/README.md](eval/README.md) |
+| Label | `uv run mcam-label --folder FOLDER --labels LABELS.json` | Local page: mark time segments positive / negative / uncertain. Blind unless `--suggest` is given |
+| Evaluate | `scripts/batch_run.py`, `scripts/latency_report.py` | Run a folder of clips, score against labels, per-stage P50 / P95 |
+| Train (optional classifier) | `uv run mcam-train --set FOLDER:LABELS ...` | CLIP embeddings of contact crops → logistic regression, scene-grouped CV, 5% frame false-alert budget |
 
 ### Demo view
 
 ```bash
-uv run mcam-demo --playlist demo/playlist.json   # the demo scenes: alert, two quiet, hard far shot
-uv run mcam-demo --video data/Videos/v02.mp4      # any clips, repeat --video
+uv run mcam-demo --video data/your_clip.mp4       # any clips, repeat --video
 uv run mcam-demo --camera 0                       # live camera: device index, or rtsp/http URL
+uv run mcam-demo --playlist my_playlist.json      # clips with captions
 ```
 
 Local page (127.0.0.1:8768): camera view with zone / dog / state overlay and Michelle's
 notification cards with snapshots. It opens paused: start the screen recording, then press
-Start or Space. Default judge: classifier OR VLM (`--vlm either`).
+Start or Space. Default judge: the VLM (`--vlm mlx`).
 
 ### Run on one clip
 
@@ -188,13 +153,11 @@ milliseconds), `crops/`, and `annotated.mp4` with `--annotate`.
 ### Repository layout
 
 ```
+archive/   Stage I material (synthetic-clip prompts, labels, results, AGPL detector wrapper)
 config/    runtime, zones, branding
-data/      human labels (videos are not committed)
 docs/      models, Stage II porting plan
-eval/      evaluation protocol and results
-models/    released classifier head (classifier.json)
-prompts/   video-generation prompts
-scripts/   evaluation, experiments, env setup
+models/    model files (not committed)
+scripts/   batch evaluation, latency report, smoke test, env setup
 src/core/  pipeline (sources, detector, roi, state, crop, probe, vlm, worker, events, demo, ...)
 tests/     unit tests (no models needed)
 ```

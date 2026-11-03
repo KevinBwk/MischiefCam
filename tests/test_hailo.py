@@ -354,7 +354,7 @@ def test_default_config_values():
     from core.config import load_config
 
     cfg = load_config()
-    assert cfg["detector"]["backend"] == "yolox" and cfg["vlm"]["backend"] == "either"
+    assert cfg["detector"]["backend"] == "yolox" and cfg["vlm"]["backend"] == "mlx"
     assert cfg["vlm"]["runtime"] == "mlx"
     assert cfg["hailo"] == hailo.DEFAULTS and cfg["detector"]["hailo"]["hef"].startswith("models/hailo/")
 

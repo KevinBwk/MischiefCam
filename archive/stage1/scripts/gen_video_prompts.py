@@ -1,6 +1,6 @@
 """Generate a diverse, reproducible set of video-generation prompts for training/evaluation clips.
 
-    uv run python scripts/gen_video_prompts.py            # writes prompts/training_video_prompts.{json,txt}
+    uv run python archive/stage1/scripts/gen_video_prompts.py            # writes prompts/training_video_prompts.{json,txt}
 
 Diversity is built in by assigning every prompt its own combination of dog, room, sofa,
 camera and lighting, cycling through each list so no combination repeats and every value is used.
