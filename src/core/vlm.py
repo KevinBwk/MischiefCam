@@ -180,6 +180,41 @@ class MLXVLMBackend:
         pass
 
 
+class TorchVLMBackend:
+    """Qwen2-VL-2B-Instruct via transformers on an NVIDIA GPU, for development on hosts without MLX.
+
+    Uses the Hugging Face float16 weights, not the 4-bit MLX or A8W4 Hailo ones, so verdicts can differ from both.
+    """
+
+    def __init__(self, model_id: str, input_size: int = 336, revision: str | None = None):
+        import torch  # imported lazily: not part of the default install
+        from transformers import AutoModelForImageTextToText, AutoProcessor
+
+        self.torch = torch
+        pixels = input_size * input_size
+        self.processor = AutoProcessor.from_pretrained(model_id, revision=revision,
+                                                       size={"shortest_edge": pixels, "longest_edge": pixels})
+        self.model = AutoModelForImageTextToText.from_pretrained(model_id, revision=revision, dtype=torch.float16,
+                                                                 device_map="cuda").eval()
+
+    def infer(self, request: VLMRequest) -> VLMResult:
+        t0 = time.perf_counter()
+        images = list(request.images)
+        messages = [{"role": "user", "content": [{"type": "image"} for _ in images]
+                     + [{"type": "text", "text": request.prompt}]}]
+        prompt = self.processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        inputs = self.processor(text=[prompt], images=images, return_tensors="pt").to(self.model.device)
+        with self.torch.inference_mode():
+            out = self.model.generate(**inputs, max_new_tokens=request.max_new_tokens, do_sample=False)
+        text = self.processor.batch_decode(out[:, inputs["input_ids"].shape[1]:], skip_special_tokens=True)[0].strip()
+        decision, reason = parse_decision(text)
+        ms = (time.perf_counter() - t0) * 1000
+        return VLMResult(decision, text, ms, reason, source="vlm", timings={"qwen": ms})
+
+    def close(self) -> None:
+        pass
+
+
 class HailoVLMBackend:
     """Qwen2-VL-2B-Instruct HEF via hailo_platform.genai.VLM on the shared Hailo-10H VDevice (Stage II).
 
@@ -309,6 +344,8 @@ def make_backend(cfg: dict) -> VLMBackend:
         return FakeVLMBackend()
     if kind == "mlx":
         return MLXVLMBackend(cfg["model"])
+    if kind == "torch":
+        return TorchVLMBackend(cfg["torch_model"], cfg.get("input_size", 336), cfg.get("torch_revision"))
     if kind == "hailo":
         from . import hailo
         from .config import resolve
@@ -325,4 +362,4 @@ def make_backend(cfg: dict) -> VLMBackend:
             embedder = HailoCLIPEmbedder(str(resolve(cfg.get("hailo_clip_hef",
                                                              "models/hailo/clip_vit_b_16_image_encoder.hef"))))
         return ProbeBackend(resolve(cfg.get("classifier", "models/classifier.json")), embedder)
-    raise ValueError(f"Unknown judge backend {kind!r} (expected 'mlx', 'hailo', 'probe', 'either' or 'fake')")
+    raise ValueError(f"Unknown judge backend {kind!r} (expected 'mlx', 'torch', 'hailo', 'probe', 'either' or 'fake')")

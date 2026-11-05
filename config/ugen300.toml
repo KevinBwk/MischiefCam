@@ -1,0 +1,9 @@
+# UGen300 override: every model on the Hailo-10H. Pass with --config config/ugen300.toml.
+# Needs HailoRT and the HEFs in models/hailo/ (docs/STAGE2_PORT.md). Check them first: scripts/hailo_bringup.py
+
+[detector]
+backend = "hailo"
+
+[vlm]
+backend = "hailo"
+runtime = "hailo"

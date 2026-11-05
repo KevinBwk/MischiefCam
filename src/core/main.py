@@ -37,8 +37,9 @@ def main(argv: list[str] | None = None) -> int:
     src.add_argument("--camera", help="Live camera: device index (0, 1, …) or rtsp/http stream URL")
     ap.add_argument("--config", help="Optional TOML file overriding config/default.toml")
     ap.add_argument("--rois", help="ROI JSON (default: [roi].file in config)")
-    ap.add_argument("--vlm", choices=["mlx", "fake", "probe", "either"],
-                    help="Override judge backend (probe = trained classifier, either = probe OR VLM)")
+    ap.add_argument("--vlm", choices=["mlx", "torch", "hailo", "fake", "probe", "either"],
+                    help="Override judge backend (torch = VLM on an NVIDIA GPU, hailo = VLM on the UGen300, "
+                         "probe = trained classifier, either = probe OR VLM)")
     ap.add_argument("--frames", type=int, help="Frames per judgement (multi-frame when > 1)")
     ap.add_argument("--target-class", action="append", help="Override detector classes (repeatable), e.g. person for dry runs")
     ap.add_argument("--annotate", action="store_true", help="Write an annotated video next to the run outputs")

@@ -12,6 +12,12 @@ we could not confirm is marked **unverified**. Licenses: [THIRD_PARTY_NOTICES.md
 | Optional classifier backbone (`vlm.backend = "probe"` / `"either"`) | OpenAI CLIP ViT-B/16 image encoder, frozen | Hailo Model Zoo pretrained ONNX, onnxruntime CPU (~40 ms per crop); `models/clip_vit_b_16/`, same weights as [`openai/clip-vit-base-patch16`](https://huggingface.co/openai/clip-vit-base-patch16), checksums in its `PROVENANCE.md` | `clip_vit_b_16` image-encoder HEF, 224×224 | MIT (openai/CLIP) |
 | Optional classifier head | logistic regression (ours), `mcam-train` | host CPU | host CPU | this repo |
 
+On Windows or Linux with an NVIDIA GPU, `vlm.backend = "torch"` runs the Hugging Face float16 weights of the
+same model ([`Qwen/Qwen2-VL-2B-Instruct`](https://huggingface.co/Qwen/Qwen2-VL-2B-Instruct) @ `895c3a4`, Apache-2.0,
+4.42 GB). It is for development only: its CUDA PyTorch stays out of the default install, and its verdicts can
+differ from the quantised models. Measured 2026-11-05 on an RTX 2060 with a noise image: about 1.6 s per verdict,
+peak 4.3 GB of VRAM.
+
 No classifier is shipped: the Stage I head (`archive/stage1/classifier.json`) was trained on
 synthetic clips that may not be used in Stage II, so the default judge is the VLM alone.
 

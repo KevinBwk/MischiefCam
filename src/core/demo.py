@@ -56,7 +56,7 @@ def load_items(args) -> list[dict]:
     else:
         items = [{"video": v, "caption": args.caption or Path(v).name} for v in args.video]
     for it in items:
-        it.setdefault("synthetic", "camera" not in it)
+        it.setdefault("synthetic", False)  # the on-screen notice is opt-in: Stage II footage is real
         it.setdefault("caption", "")
         if args.rois and "rois" not in it:
             it["rois"] = args.rois
@@ -445,7 +445,7 @@ def main(argv: list[str] | None = None) -> int:
     src.add_argument("--camera", help="live camera: device index or rtsp/http URL")
     ap.add_argument("--caption", help="caption for --video/--camera")
     ap.add_argument("--rois", help="zone file for items without their own (default: auto zone = detected couch boxes)")
-    ap.add_argument("--vlm", default="mlx", choices=["mlx", "probe", "either", "fake"])
+    ap.add_argument("--vlm", choices=["mlx", "torch", "hailo", "probe", "either", "fake"], help="judge backend (default: [vlm] backend in config)")
     ap.add_argument("--config")
     ap.add_argument("--fps", type=float, default=10.0, help="processing / display rate")
     ap.add_argument("--loop", action="store_true")
@@ -456,12 +456,14 @@ def main(argv: list[str] | None = None) -> int:
 
     cfg = load_config(args.config)
     hailo.configure(cfg.get("hailo"))  # [hailo] overrides reach the shared Hailo device
-    cfg["vlm"]["backend"] = args.vlm
+    if args.vlm:
+        cfg["vlm"]["backend"] = args.vlm
     cfg["source"]["demo_fps"] = args.fps
     branding = load_branding()
     items = load_items(args)
     state = DemoState(branding, {"either": "CLIP classifier + Qwen2-VL-2B", "probe": "CLIP classifier",
-                                  "mlx": "Qwen2-VL-2B", "fake": "fake"}[args.vlm])
+                                  "mlx": "Qwen2-VL-2B", "torch": "Qwen2-VL-2B (NVIDIA GPU)", "hailo": "Qwen2-VL-2B (Hailo-10H)",
+                                  "fake": "fake"}[cfg["vlm"]["backend"]])
     runner = Runner(state, items, cfg, args.loop)
     page = STATIC.read_text(encoding="utf-8").replace("{{PRODUCT}}", branding.product_name).replace("{{MASCOT}}", branding.mascot_name) \
         .replace("{{TAGLINE}}", branding.tagline)

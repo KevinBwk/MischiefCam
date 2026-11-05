@@ -2,6 +2,7 @@ import json
 import threading
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -287,5 +288,5 @@ def test_make_embedder_picks_onnx_by_default(monkeypatch):
     monkeypatch.setattr(probe, "CLIPEmbedder", lambda model_id: seen.setdefault("hf", model_id))
     probe.make_embedder()
     probe.make_embedder("openai/clip-vit-base-patch16")
-    assert seen["onnx"].endswith("models/clip_vit_b_16/clip_vit_b_16.onnx")
+    assert Path(seen["onnx"]).as_posix().endswith("models/clip_vit_b_16/clip_vit_b_16.onnx")
     assert seen["hf"] == "openai/clip-vit-base-patch16"

@@ -1,9 +1,13 @@
+import contextlib
+import sys
 import time
+import types
 
+import numpy as np
 from PIL import Image
 
 from core.types import VLMRequest
-from core.vlm import FakeVLMBackend, build_prompt, parse_decision
+from core.vlm import FakeVLMBackend, build_prompt, make_backend, parse_decision
 from core.worker import VLMWorker
 
 
@@ -198,3 +202,38 @@ def test_either_backend_keeps_per_judge_timings():
     assert both.timings == {"clip": 12.0, "qwen": 400.0}
     probe_only = EitherBackend(Stub("suspect", {"clip": 11.0}), Stub("normal", {"qwen": 1.0})).infer(_req())
     assert probe_only.timings == {"clip": 11.0}
+
+
+def test_torch_backend_decodes_only_the_new_tokens(monkeypatch):
+    class Inputs(dict):
+        def to(self, _device):
+            return self
+
+    class Processor:
+        def apply_chat_template(self, messages, tokenize, add_generation_prompt):
+            self.messages = messages
+            return "prompt"
+
+        def __call__(self, text, images, return_tensors):
+            return Inputs(input_ids=np.zeros((1, 3), dtype=int))
+
+        def batch_decode(self, ids, skip_special_tokens):
+            assert ids.shape == (1, 2)  # 5 generated minus the 3 prompt tokens
+            return ['{"decision": "suspect", "reason": "biting"}']
+
+    processor = Processor()
+    model = types.SimpleNamespace(device="cuda:0", generate=lambda **kw: np.zeros((1, 5), dtype=int))
+    model.eval = lambda: model
+    transformers = types.ModuleType("transformers")
+    transformers.AutoProcessor = types.SimpleNamespace(from_pretrained=lambda *a, **k: processor)
+    transformers.AutoModelForImageTextToText = types.SimpleNamespace(from_pretrained=lambda *a, **k: model)
+    torch = types.ModuleType("torch")
+    torch.float16 = "float16"
+    torch.inference_mode = contextlib.nullcontext
+    monkeypatch.setitem(sys.modules, "transformers", transformers)
+    monkeypatch.setitem(sys.modules, "torch", torch)
+
+    backend = make_backend({"backend": "torch", "torch_model": "qwen", "input_size": 336})
+    result = backend.infer(VLMRequest(images=("a", "b"), prompt="p", max_new_tokens=8))
+    assert (result.decision, result.reason, result.source) == ("suspect", "biting", "vlm")
+    assert [c["type"] for c in processor.messages[0]["content"]] == ["image", "image", "text"]

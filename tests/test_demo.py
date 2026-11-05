@@ -15,9 +15,10 @@ def _args(**kw):
 
 def test_playlist_defaults(tmp_path):
     p = tmp_path / "pl.json"
-    p.write_text(json.dumps({"items": [{"video": "a.mp4", "caption": "x"}, {"camera": "0"}]}))
+    p.write_text(json.dumps({"items": [{"video": "a.mp4", "caption": "x"}, {"camera": "0"},
+                                       {"video": "b.mp4", "synthetic": True}]}))
     items = load_items(_args(playlist=str(p)))
-    assert items[0]["synthetic"] is True and items[1]["synthetic"] is False
+    assert [it["synthetic"] for it in items] == [False, False, True]
 
 
 def test_video_items_use_the_auto_sofa_zone():

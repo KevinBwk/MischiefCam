@@ -1,0 +1,7 @@
+# Windows override: pass with --config config/windows.toml. Everything else comes from default.toml.
+
+[detector.yolox]
+device = "cpu"             # CoreML is macOS only
+
+[vlm]
+backend = "fake"           # the MLX VLM is macOS only. On the UGen300 use "hailo" here and [detector] backend = "hailo"

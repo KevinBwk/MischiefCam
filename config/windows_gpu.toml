@@ -1,0 +1,7 @@
+# Windows with an NVIDIA GPU: the real VLM judge, run from .venv-gpu (see README). Needs about 4.3 GB of VRAM.
+
+[detector.yolox]
+device = "cpu"             # CoreML is macOS only
+
+[vlm]
+backend = "torch"

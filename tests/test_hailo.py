@@ -11,10 +11,14 @@ import numpy as np
 import pytest
 from PIL import Image
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from hailo_bringup import Bringup, compare_boxes  # noqa: E402
+
 from core import hailo
+from core.config import load_config
 from core.detector import COCO80, HailoDetector, make_detector, parse_hailo_nms
 from core.probe import HailoCLIPEmbedder, ProbeBackend
-from core.types import VLMRequest
+from core.types import Detection, VLMRequest
 from core.vlm import EitherBackend, HailoVLMBackend, make_backend
 
 DOG, COUCH, PERSON = COCO80.index("dog"), COCO80.index("couch"), COCO80.index("person")
@@ -219,7 +223,7 @@ def test_make_detector_hailo(fake_hailo):
            "hailo": {"hef": "models/hailo/yolox_l_leaky.hef", "tracker": {"track_buffer": 5}}}
     det = make_detector(cfg)
     assert isinstance(det, HailoDetector) and det.class_ids == [DOG, COUCH]
-    assert fake_hailo.VDevice.created[0].models[0].path.endswith("models/hailo/yolox_l_leaky.hef")
+    assert Path(fake_hailo.VDevice.created[0].models[0].path).as_posix().endswith("models/hailo/yolox_l_leaky.hef")
 
 
 # --------------------------------------------------------------------------- HailoCLIPEmbedder
@@ -368,3 +372,88 @@ def test_core_modules_import_without_hailo_platform():
     done = subprocess.run([sys.executable, "-c", code], env={"PYTHONPATH": str(src), "PATH": ""},
                           capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
+
+
+# --------------------------------------------------------------------------- scripts/hailo_bringup.py
+class FakeDevice:
+    found = ["usb-0"]
+
+    @staticmethod
+    def scan():
+        return FakeDevice.found
+
+
+class FakeHEF:
+    def __init__(self, path):
+        self.path = path
+
+    def get_input_vstream_infos(self):
+        return [types.SimpleNamespace(name="input_layer1", shape=(640, 640, 3))]
+
+    def get_output_vstream_infos(self):
+        return [types.SimpleNamespace(name="nms1", shape=(80, 5, 100))]
+
+
+@pytest.fixture
+def bringup(fake_hailo, tmp_path):
+    fake_hailo.Device, fake_hailo.HEF = FakeDevice, FakeHEF
+    FakeDevice.found = ["usb-0"]
+    for name in ("yolox_l_leaky.hef", "vlm.hef", "clip.hef"):
+        (tmp_path / name).write_bytes(b"hef")
+    cfg = load_config()
+    cfg["detector"].update(backend="hailo", hailo={"hef": str(tmp_path / "yolox_l_leaky.hef")})
+    cfg["vlm"].update(hailo_hef=str(tmp_path / "vlm.hef"), hailo_clip_hef=str(tmp_path / "clip.hef"))
+    return cfg
+
+
+def statuses(steps):
+    return {s.name: s.status for s in steps}
+
+
+def test_bringup_all_checks_pass_on_a_healthy_device(bringup):
+    got = statuses(Bringup(bringup, None, concurrent_s=0.05).run())
+    assert got.pop("detector vs ONNX") == "SKIP" and got.pop("release") == "SKIP"  # no --image, no --release-test
+    assert set(got.values()) == {"PASS"}
+
+
+def test_bringup_reports_a_missing_device_and_skips_what_needs_it(bringup):
+    FakeDevice.found = []
+    got = statuses(Bringup(bringup, None, concurrent_s=0.05).run())
+    assert got["device found"] == "FAIL"
+    assert got["detector load"] == got["VLM verdicts"] == got["CLIP embedding"] == "SKIP"
+
+
+def test_bringup_keeps_going_without_the_clip_hef(bringup, tmp_path):
+    (tmp_path / "clip.hef").unlink()
+    got = statuses(Bringup(bringup, None, concurrent_s=0.05).run())
+    assert got["clip HEF"] == "FAIL" and got["CLIP embedding"] == "SKIP"
+    assert got["VLM verdicts"] == got["detector during VLM"] == "PASS"
+
+
+def test_bringup_flags_an_unexpected_nms_layout(bringup):
+    FakeVDevice.nms_output = np.zeros((100, 6), np.float32)
+    assert statuses(Bringup(bringup, None, concurrent_s=0.05).run())["detector output layout"] == "FAIL"
+
+
+def test_bringup_suggests_on_demand_when_the_vlm_does_not_fit(bringup, monkeypatch):
+    def out_of_memory(*_a, **_k):
+        raise RuntimeError("HAILO_OUT_OF_HOST_MEMORY")
+
+    monkeypatch.setattr(FakeVLM, "__init__", out_of_memory)
+    runner = Bringup(bringup, None, concurrent_s=0.05)
+    got = statuses(runner.run())
+    assert got["detector load"] == "PASS" and got["VLM load beside detector"] == "FAIL"
+    assert "vlm_on_demand" in runner.advice()[0]
+
+
+def test_bringup_flags_a_vlm_that_is_not_336(bringup, monkeypatch):
+    monkeypatch.setattr(FakeVLM, "input_frame_shape", lambda self: (448, 448, 3))
+    assert statuses(Bringup(bringup, None, concurrent_s=0.05).run())["VLM load beside detector"] == "FAIL"
+
+
+def test_compare_boxes_needs_the_same_class_in_the_same_place():
+    dog = Detection(bbox=(0, 0, 100, 100), score=0.9, class_name="dog")
+    assert compare_boxes([dog], [dog])["matched"] == 1
+    swapped = Detection(bbox=(200, 200, 300, 300), score=0.9, class_name="dog")
+    couch = Detection(bbox=(0, 0, 100, 100), score=0.9, class_name="couch")
+    assert compare_boxes([dog], [swapped, couch])["matched"] == 0

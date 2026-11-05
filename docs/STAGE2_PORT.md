@@ -47,7 +47,7 @@ is **unverified**.
 
 1. **Bring-up** (Linux host + UGen300): run the hailo-apps detection and VLM Chat samples; check
    the HailoRT version and use HEFs compiled for it (`models/hailo/`, never downloaded by the code).
-2. **Verify the backends on the device**: HEF input / output names, the detector's NMS output
+2. **Verify the backends on the device** with `scripts/hailo_bringup.py`: HEF input / output names, the detector's NMS output
    layout, the CLIP output size (512), the VLM `input_frame_shape`, memory with all models loaded,
    and whether `VDevice.release()` is safe on the host (`[hailo] release_on_exit`).
 3. **Collect real, consented footage** (see Training data); label it blind with `mcam-label`.

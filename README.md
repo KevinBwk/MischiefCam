@@ -102,6 +102,44 @@ uv run python scripts/smoke_models.py
 `scripts/env.sh` keeps the model cache inside the project (`.hf_cache/`) and disables telemetry.
 After models are downloaded, `source scripts/env.sh --offline` makes any Hugging Face network access an error.
 
+### Setup (Windows)
+
+```bash
+uv sync
+uv run pytest -q
+uv run mcam --video data/your_clip.mp4 --config config/windows.toml
+```
+
+`config/windows.toml` runs the detector on the CPU and uses the fake judge, because CoreML and MLX are
+macOS only: verdicts on Windows are placeholders until the UGen300 and its HEFs are in place. Pass the same
+`--config` to `mcam-demo`, `mcam-train` and `scripts/batch_run.py`. `scripts/env.sh` and
+`scripts/smoke_models.py` are Mac only.
+
+To get real verdicts on an NVIDIA GPU (about 4.3 GB of VRAM), keep CUDA PyTorch in a separate environment so
+the default install stays free of NVIDIA wheels:
+
+```bash
+uv venv .venv-gpu --python 3.12
+uv pip install --python .venv-gpu/Scripts/python.exe torch torchvision --index-url https://download.pytorch.org/whl/cu128
+uv pip install --python .venv-gpu/Scripts/python.exe -e . transformers accelerate
+.venv-gpu/Scripts/mcam --video data/your_clip.mp4 --config config/windows_gpu.toml
+```
+
+These are the Hugging Face float16 weights, not the 4-bit MLX or A8W4 Hailo ones, so verdicts can differ.
+
+### Bring up the UGen300
+
+Install HailoRT, put the HEFs in `models/hailo/` and pass a photo with a dog and a sofa:
+
+```bash
+uv run python scripts/hailo_bringup.py --image dog_on_sofa.jpg
+```
+
+It checks the HEF inputs and outputs, the detector output against the ONNX model, the VLM and CLIP, and
+whether the models fit together, then writes a report to `outputs/`. `--release-test` also tries
+`VDevice.release()`, which may drop the device until it is replugged. To run the pipeline on the device, use
+`--config config/ugen300.toml`.
+
 ### Draw protected zones
 
 ```bash

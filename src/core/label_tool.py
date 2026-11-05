@@ -28,7 +28,8 @@ PROMPT_ID = re.compile(r"^(V\d{3})[_\-]")
 
 
 def find_clips(folder: Path) -> list[Path]:
-    return sorted(p for p in folder.rglob("*") if p.suffix.lower() in VIDEO_EXT and not p.name.startswith("."))
+    clips = (p for p in folder.rglob("*") if p.suffix.lower() in VIDEO_EXT and not p.name.startswith("."))
+    return sorted(clips, key=Path.as_posix)  # plain Path order ignores case on Windows, so clip indices would differ
 
 
 def load_hints(prompts_path: Path | None) -> dict[str, dict]:
