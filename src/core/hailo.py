@@ -83,8 +83,9 @@ def release_vdevice(force: bool = False) -> None:
 
     Off by default on purpose: users of HailoRT 5.3.2 on Windows report that VDevice.release() (or its
     destructor) over USB can raise LIBUSB_ERROR_IO and make the UGen300 vanish from the system until it is
-    replugged (ugen300-demos, Classroom/hailo_vdevice.py; community report, not an official Hailo statement,
-    and unchecked on 5.4 / 5.5). Leaving the handle open until the process exits is the safer default.
+    replugged (Classroom/hailo_vdevice.py in erp0917-stack/ugen300-demos, the demo code ASUS's official demo repo
+    links to; not a Hailo statement, and unchecked on 5.4 / 5.5). Leaving the handle open until the process exits
+    is the safer default; scripts/hailo_bringup.py --release-test checks it on the real host.
     Set release_on_exit = true on hosts where release is known to be clean.
     """
     global _vdevice

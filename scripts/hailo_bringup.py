@@ -110,7 +110,15 @@ class Bringup:
         ids = [str(d) for d in Device.scan()]
         if not ids:
             raise RuntimeError("no Hailo device found: check the USB connection and the HailoRT install")
-        return {"devices": ids}
+        return {"devices": ids, "firmware": self.firmware()}
+
+    def firmware(self) -> str:
+        """Via the CLI, before any VDevice: a second Device on a held USB device could trip the release bug in core.hailo."""
+        try:
+            out = subprocess.run(["hailortcli", "fw-control", "identify"], capture_output=True, text=True, timeout=30)
+            return " ".join(out.stdout.split()) or out.stderr.strip()
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return f"unavailable ({type(e).__name__}: {e})"
 
     def hef_info(self, key: str) -> dict:
         path = self.hefs[key]
@@ -128,16 +136,8 @@ class Bringup:
         return info
 
     def vdevice(self) -> dict:
-        device = hailo.shared_vdevice()
-        info: dict = {}
-        try:
-            physical = device.get_physical_devices()[0]
-            identity = physical.control.identify()
-            info["identity"] = " ".join(str(identity).split())
-            info["temperature"] = str(physical.control.get_chip_temperature())
-        except Exception as e:  # noqa: BLE001 - nice to have
-            info["identity"] = f"unavailable ({type(e).__name__}: {e})"
-        return info
+        hailo.shared_vdevice()
+        return {}
 
     # ------------------------------------------------------------------ detector
     def load_detector(self) -> dict:
@@ -151,11 +151,7 @@ class Bringup:
         """The list[80] of (n, 5) arrays that parse_hailo_nms assumes."""
         img = detector_letterbox(self.frame, HAILO_NMS_SIZE)[0]
         rgb = np.ascontiguousarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
-        configured = self.detector._configured
-        bindings = configured.create_bindings()
-        bindings.input().set_buffer(rgb)
-        configured.run([bindings], self.detector.timeout_ms)
-        raw = bindings.output().get_buffer()
+        raw = self.detector._infer(rgb)
         if not isinstance(raw, (list, tuple)) or len(raw) != len(COCO80):
             raise ValueError(f"expected a list of {len(COCO80)} classes, got {type(raw).__name__} "
                              f"of length {getattr(raw, '__len__', lambda: '?')()}")

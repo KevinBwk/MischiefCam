@@ -140,6 +140,7 @@ class HailoCLIPEmbedder:
         infer_model.output().set_format_type(FormatType.FLOAT32)  # let HailoRT dequantise
         self._infer_model = infer_model
         self._configured = infer_model.configure()
+        self._out_shape = tuple(infer_model.output().shape)
         self._lock = threading.Lock()
 
     def _prepare(self, image) -> np.ndarray:
@@ -157,6 +158,7 @@ class HailoCLIPEmbedder:
             for image in images:
                 bindings = self._configured.create_bindings()
                 bindings.input().set_buffer(self._prepare(image))
+                bindings.output().set_buffer(np.empty(self._out_shape, dtype=np.float32))  # run() fails without it
                 self._configured.run([bindings], self.timeout_ms)
                 feats.append(np.asarray(bindings.output().get_buffer(), dtype=np.float32).reshape(-1))  # 1x1x512
         feats = np.stack(feats)

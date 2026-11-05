@@ -26,6 +26,8 @@ DOG, COUCH, PERSON = COCO80.index("dog"), COCO80.index("couch"), COCO80.index("p
 
 # --------------------------------------------------------------------------- fake hailo_platform
 class FakeIO:
+    shape = (404,)  # flat, like the NMS output of the real model
+
     def __init__(self):
         self.buffer = None
         self.format = None
@@ -60,6 +62,8 @@ class FakeConfigured:
 
     def run(self, bindings_list, timeout_ms):
         b = bindings_list[0]
+        if b.output().buffer is None:  # the real run() fails the same way (hailort infer_model_api.cpp, run_async)
+            raise RuntimeError("HAILO_NOT_FOUND: output buffer was not set")
         self.model.inputs.append(b.input().buffer)
         b.output().buffer = self.model.produce(b.input().buffer)
 

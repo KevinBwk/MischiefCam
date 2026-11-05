@@ -224,11 +224,22 @@ class HailoDetector:
         infer_model.output().set_format_type(FormatType.FLOAT32)
         self._infer_model = infer_model  # keep alive: the configured model does not own it
         self._configured = infer_model.configure()
+        self._out_shape = tuple(infer_model.output().shape)  # flat buffer size for NMS: ask, don't compute
         self._lock = threading.Lock()  # one frame at a time through this model
 
     def reset_tracks(self) -> None:
         """Forget tracker state (call between unrelated videos)."""
         self.tracker.reset()
+
+    def _infer(self, rgb: np.ndarray):
+        """Run one uint8 640x640x3 frame. HailoRT writes into the output buffer set here: run() fails without it."""
+        with self._lock:
+            bindings = self._configured.create_bindings()
+            bindings.input().set_buffer(rgb)
+            bindings.output().set_buffer(np.empty(self._out_shape, dtype=np.float32))
+            # TODO: run_async + wait_for_async_ready would overlap host pre/post-processing with the chip.
+            self._configured.run([bindings], self.timeout_ms)
+            return bindings.output().get_buffer()  # list[80] of (n, 5)
 
     def _boxes(self, image_bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         import cv2
@@ -238,13 +249,7 @@ class HailoDetector:
         # that on-chip layer swaps R and B so the network sees the BGR it was trained on. Padding 114 is gray,
         # so converting after the letterbox is the same as before it.
         rgb = np.ascontiguousarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))  # uint8 640x640x3, 0-255, no mean/std
-        with self._lock:
-            bindings = self._configured.create_bindings()
-            bindings.input().set_buffer(rgb)
-            # TODO: run_async + wait_for_async_ready would overlap host pre/post-processing with the chip.
-            self._configured.run([bindings], self.timeout_ms)
-            by_class = bindings.output().get_buffer()  # list[80] of (n, 5)
-        return parse_hailo_nms(by_class, r, image_bgr.shape, self.class_ids, self.min_score, self.size)
+        return parse_hailo_nms(self._infer(rgb), r, image_bgr.shape, self.class_ids, self.min_score, self.size)
 
     def detect_once(self, image_bgr: np.ndarray) -> list[Detection]:
         """Detection without tracking (for offline sampling of single frames)."""
