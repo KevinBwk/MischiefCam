@@ -1,6 +1,7 @@
 # Python / uv
 .venv/
 .venv-gpu/
+.venv-hailo/
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -29,5 +30,6 @@ notes/
 .DS_Store
 
 # local tool state and personal notes
+hailort.log
 .claude/
 todo.md

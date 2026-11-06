@@ -12,6 +12,7 @@ See notes/research/2026-11-03_ugen300_integration.md, section 5, for the sources
 from __future__ import annotations
 
 import atexit
+import ctypes
 import threading
 
 # Defaults mirror `[hailo]` in config/default.toml; `configure()` overlays the real config on top.
@@ -75,6 +76,9 @@ def shared_vdevice():
                   "HEF files must be built for this version")
             _vdevice = VDevice(params)
             atexit.register(release_vdevice)
+            if not settings()["release_on_exit"]:
+                # VDevice.__del__ calls release() too: this extra reference stops it running at shutdown
+                ctypes.pythonapi.Py_IncRef(ctypes.py_object(_vdevice))
         return _vdevice
 
 

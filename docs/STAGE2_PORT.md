@@ -3,14 +3,15 @@
 The Stage I prototype ran on a Mac (Apple M4 Pro, 24 GB). The UGen300 is a USB accelerator
 (Hailo-10H, 8 GB LPDDR4, 40 TOPS INT4 / 20 TOPS INT8) that plugs into a host. ASUS lists Windows,
 Linux and Android hosts, not macOS ([spec](https://www.asus.com/motherboards-components/ai-accelerator/ugen/ugen300-usb-8g/techspec/)),
-so Stage II runs on a Windows or Linux host; bring-up starts on Linux (Ubuntu x86_64 is supported by
-[hailo-apps](https://github.com/hailo-ai/hailo-apps)). Vendor facts below were checked 2026-10-24
-and 2026-11-03; our own on-device numbers do not exist yet.
+so Stage II runs on a Windows or Linux host. Bring-up starts on Windows 11: the ASUS driver package ships
+HailoRT 5.3.2 with the USB driver, and its `hailort` wheels cover Python 3.10 to 3.13. Vendor facts below
+were checked 2026-10-24 to 2026-11-06; our own on-device numbers do not exist yet.
 
 ## What moves where
 
-The Hailo backends are written against HailoRT 5.x and unit-tested with a mocked `hailo_platform`;
-they have **not run on the device yet**.
+The Hailo backends are unit-tested with a mocked `hailo_platform`, and their API use was checked against
+the real HailoRT 5.3.2 package and the v5.3.0 HEFs (no device needed: see Plan, step 1). They have **not run
+on the device yet**.
 
 | Component | On the Mac (development) | On the UGen300 | Config |
 |---|---|---|---|
@@ -45,8 +46,12 @@ is **unverified**.
 
 ## Plan
 
-1. **Bring-up** (Linux host + UGen300): run the hailo-apps detection and VLM Chat samples; check
-   the HailoRT version and use HEFs compiled for it (`models/hailo/`, never downloaded by the code).
+1. **Bring-up** (Windows host + UGen300): install HailoRT 5.3.2 from the
+   [ASUS driver page](https://www.asus.com/motherboards-components/ai-accelerator/ugen/ugen300-usb-8g/helpdesk_download?model2Name=UGen300-USB-8G)
+   with the CLI, runtime, Python package and USB driver, then update the firmware with **Hailo USB FW Update**
+   and reboot ([ASUS guide](https://github.com/Asus-UGen-Series/UGen300-Demo-Package-Windows-User-Guide)). The Linux
+   `UGen300_USB_FW_Upgrade` package does not apply on Windows. Use HEFs from the matching v5.3.0 paths in
+   `models/hailo/`; the code never downloads them.
 2. **Verify the backends on the device** with `scripts/hailo_bringup.py`: HEF input / output names, the detector's NMS output
    layout, the CLIP output size (512), the VLM `input_frame_shape`, memory with all models loaded,
    and whether `VDevice.release()` is safe on the host (`[hailo] release_on_exit`).
@@ -55,7 +60,8 @@ is **unverified**.
    YOLOv8 did, e.g. a curled white dog on a blanket), zone settings, VLM prompt. Then run a frozen,
    new held-out set once (the Stage I test set is not reused).
 5. **Measure on device** with `scripts/batch_run.py` and `scripts/latency_report.py`: per-stage
-   P50 / P95, chewing-to-alert delay, false alerts per hour on real footage.
+   P50 / P95, chewing-to-alert delay, precision and recall with Wilson intervals, false alerts per hour,
+   all per scene, on real footage.
 
 ## Licensing and training data
 

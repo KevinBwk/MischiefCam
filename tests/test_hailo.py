@@ -1,10 +1,12 @@
 """Hailo backends against a fake `hailo_platform` (no device, no HEF files, no network)."""
 
+import gc
 import json
 import subprocess
 import sys
 import threading
 import types
+import weakref
 from pathlib import Path
 
 import numpy as np
@@ -127,6 +129,9 @@ class FakeVLM:
 
     def input_frame_shape(self):
         return (336, 336, 3)
+
+    def input_frame_format_type(self):
+        return types.SimpleNamespace(name="UINT8")
 
     def clear_context(self):
         FakeVLM.log.append("clear")
@@ -461,3 +466,19 @@ def test_compare_boxes_needs_the_same_class_in_the_same_place():
     swapped = Detection(bbox=(200, 200, 300, 300), score=0.9, class_name="dog")
     couch = Detection(bbox=(0, 0, 100, 100), score=0.9, class_name="couch")
     assert compare_boxes([dog], [swapped, couch])["matched"] == 0
+
+
+def test_vlm_refuses_a_frame_type_it_cannot_send(fake_hailo, monkeypatch):
+    monkeypatch.setattr(FakeVLM, "input_frame_format_type", lambda self: types.SimpleNamespace(name="FLOAT32"))
+    with pytest.raises(ValueError, match="FLOAT32"):
+        HailoVLMBackend("vlm.hef")
+
+
+@pytest.mark.parametrize("release_on_exit,survives", [(False, True), (True, False)])
+def test_vdevice_finalizer_only_runs_when_release_is_allowed(fake_hailo, release_on_exit, survives):
+    hailo.configure({"release_on_exit": release_on_exit})
+    ref = weakref.ref(hailo.shared_vdevice())
+    FakeVDevice.created.clear()  # only hailo._vdevice (and the deliberate extra reference) is left
+    hailo._vdevice = None
+    gc.collect()
+    assert (ref() is not None) is survives

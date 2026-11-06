@@ -20,16 +20,17 @@ sniffing or chewing its own toy, and only then raises an alert with a snapshot a
 assessment (on screen today; phone push planned). Inference runs entirely on the local
 device (no cloud inference, no subscription); only the alert itself is meant to leave the device.
 
-## Status (Stage II, 2026-11-03)
+## Status (Stage II, 2026-11-06)
 
 | Item | Status |
 |---|---|
 | Video / camera source, YOLOX-L detector + vendored ByteTrack, protected zones (drawn, or auto = detected couch), episode state machine | implemented, unit-tested, runs on real clips on the Mac |
 | Qwen2-VL-2B judge (verdict + visual assessment), alert card, demo view | implemented; default judge |
-| Hailo-10H backends (detector, VLM, optional CLIP) on one shared NPU device | implemented against HailoRT 5.x, tested with mocks only; **not yet run on a UGen300** |
+| Hailo-10H backends (detector, VLM, optional CLIP) on one shared NPU device | implemented; API use checked against the HailoRT 5.3.2 package and the v5.3.0 HEFs; **not yet run on a UGen300** |
+| Windows host (detector on CPU, VLM on an NVIDIA GPU for development) | runs; verdicts checked on a handful of photos only |
 | Optional CLIP classifier (`probe`, `either`) | code kept; no Stage II classifier trained yet |
 | Latency instrumentation (raw per-stage timings, P50 / P95) | implemented |
-| Real-footage evaluation (alerts, false alerts per hour) | planned, on consented real footage ([plan](docs/STAGE2_PORT.md#plan)) |
+| Real-footage evaluation (precision, recall, false alerts per hour, per scene) | tooling ready (`scripts/batch_run.py`); needs consented real footage ([plan](docs/STAGE2_PORT.md#plan)) |
 
 On the Mac (M4 Pro, 2026-11-03, four real clips): detector P50 ≈ 26–29 ms per frame (YOLOX-L on
 CoreML), VLM verdict P50 ≈ 375 ms. These are development checks, not evaluation results.
@@ -129,10 +130,18 @@ These are the Hugging Face float16 weights, not the 4-bit MLX or A8W4 Hailo ones
 
 ### Bring up the UGen300
 
-Install HailoRT, put the HEFs in `models/hailo/` and pass a photo with a dog and a sofa:
+Install HailoRT and update the firmware ([steps](docs/STAGE2_PORT.md#plan)), then keep `hailort` in its own
+environment, because its wheel comes from the HailoRT install, not from a package index:
 
 ```bash
-uv run python scripts/hailo_bringup.py --image dog_on_sofa.jpg
+uv venv .venv-hailo --python 3.12
+uv pip install --python .venv-hailo/Scripts/python.exe -e . "C:/Program Files/HailoRT/python/hailort-5.3.2-cp312-cp312-win_amd64.whl"
+```
+
+Put the HEFs in `models/hailo/` and pass a photo with a dog and a sofa:
+
+```bash
+.venv-hailo/Scripts/python.exe scripts/hailo_bringup.py --image dog_on_sofa.jpg
 ```
 
 It checks the HEF inputs and outputs, the detector output against the ONNX model, the VLM and CLIP, and

@@ -247,6 +247,9 @@ class HailoVLMBackend:
         self._vlm = VLM(shared_vdevice(), self.hef, optimize_memory_on_device=self.optimize_memory_on_device)
         h, w = self._vlm.input_frame_shape()[:2]  # (336, 336, 3) uint8 RGB for Qwen2-VL-2B; ask, don't hard-code
         self._frame_hw = (int(h), int(w))
+        frame_type = self._vlm.input_frame_format_type()
+        if getattr(frame_type, "name", frame_type) != "UINT8":  # _frames() sends uint8
+            raise ValueError(f"{self.hef} expects {frame_type} frames, not UINT8")
         self._last_used = self._clock()
 
     def _release(self) -> None:
