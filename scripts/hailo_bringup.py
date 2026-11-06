@@ -26,6 +26,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from PIL import Image
 
 from core import hailo
 from core.config import load_config, resolve
@@ -191,13 +192,18 @@ class Bringup:
 
     # ------------------------------------------------------------------ VLM
     def request(self) -> VLMRequest:
-        return VLMRequest(images=(letterbox(self.frame, 336),), prompt=build_prompt("sofa"),
-                          max_new_tokens=self.cfg["vlm"]["max_new_tokens"])
+        return self.request_for(letterbox(self.frame, 336))
+
+    def request_for(self, image) -> VLMRequest:
+        v = self.cfg["vlm"]
+        return VLMRequest(images=(image,), prompt=build_prompt("sofa", style=v.get("prompt_style", "json")),
+                          max_new_tokens=v["max_new_tokens"])
 
     def load_vlm(self) -> dict:
         h = hailo.settings()
         t0 = time.perf_counter()
-        self.vlm = HailoVLMBackend(str(self.hefs["vlm"]), h["optimize_memory_on_device"])
+        self.vlm = HailoVLMBackend(str(self.hefs["vlm"]), h["optimize_memory_on_device"],
+                                   prompt_style=self.cfg["vlm"].get("prompt_style", "json"))
         load_s = round(time.perf_counter() - t0, 1)
         if self.vlm._frame_hw != (336, 336):
             raise ValueError(f"input_frame_shape is {self.vlm._frame_hw}, not (336, 336): update [vlm] input_size")
@@ -210,6 +216,15 @@ class Bringup:
             raise ValueError(f"same input gave different replies: {[r.raw_text for r in results]}")
         return {**percentiles([r.elapsed_ms for r in results]), "decision": results[0].decision,
                 "raw": results[0].raw_text[:200]}
+
+    def vlm_blank_frames(self) -> dict:
+        """A verdict that does not depend on the image looks fine on a real photo: a frame with no dog must not alert."""
+        noise = np.random.default_rng(0).integers(60, 200, (336, 336, 3), dtype=np.uint8)
+        frames = {"black": Image.new("RGB", (336, 336)), "noise": Image.fromarray(noise)}
+        decisions = {name: self.vlm.infer(self.request_for(image)).decision for name, image in frames.items()}
+        if "suspect" in decisions.values():
+            raise ValueError(f"suspect on a frame with no dog: the prompt ignores the image ({decisions})")
+        return decisions
 
     def detector_during_vlm(self) -> dict:
         """The real load: 5 FPS detection while the VLM answers. The scheduler shares one chip between them."""
@@ -248,8 +263,6 @@ class Bringup:
         return {"load_s": round(time.perf_counter() - t0, 1)}
 
     def clip_embedding(self) -> dict:
-        from PIL import Image
-
         image = Image.fromarray(cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB))
         embedding = self.clip.embed([image])
         if embedding.shape != (1, HailoCLIPEmbedder.DIM):
@@ -286,6 +299,7 @@ class Bringup:
         self.step("detector speed", self.detector_speed, ("detector load",))
         self.step("VLM load beside detector", self.load_vlm, ("vdevice", "vlm HEF"))
         self.step("VLM verdicts", self.vlm_verdicts, ("VLM load beside detector",))
+        self.step("VLM on blank frames", self.vlm_blank_frames, ("VLM load beside detector",))
         self.step("detector during VLM", self.detector_during_vlm, ("detector load", "VLM load beside detector"))
         self.step("CLIP load beside both", self.load_clip, ("vdevice", "clip HEF"))
         self.step("CLIP embedding", self.clip_embedding, ("CLIP load beside both",))

@@ -41,7 +41,17 @@ MULTI_FRAME_TEMPLATE = (
 )
 
 
-def build_prompt(target: str, n_frames: int = 1, gap_s: float = 0.5) -> str:
+# The quantised Hailo VLM copies the first option of the JSON prompts whatever the image shows, even on a black
+# frame, but a plain question does depend on the image (docs/STAGE2_PORT.md). No "insufficient" answer exists here.
+YES_NO_TEMPLATE = "Is a dog biting a {target} in this image? Answer yes or no."
+YES_NO_MULTI_FRAME_TEMPLATE = "Is a dog biting a {target} in any of these {n} images? Answer yes or no."
+
+
+def build_prompt(target: str, n_frames: int = 1, gap_s: float = 0.5, style: str = "json") -> str:
+    if style == "yes_no":
+        if n_frames <= 1:
+            return YES_NO_TEMPLATE.format(target=target)
+        return YES_NO_MULTI_FRAME_TEMPLATE.format(target=target, n=n_frames)
     if n_frames <= 1:
         return PROMPT_TEMPLATE.format(target=target)
     return MULTI_FRAME_TEMPLATE.format(target=target, n=n_frames, gap=gap_s)
@@ -122,6 +132,14 @@ def parse_decision(text: str) -> tuple[Decision, str]:
     if match:
         return match.group(1).lower(), ""  # type: ignore[return-value]
     return "insufficient", "unparseable output"
+
+
+def parse_yes_no(text: str) -> tuple[Decision, str]:
+    """Answer to a yes / no prompt: yes -> suspect, no -> normal, anything else -> insufficient."""
+    match = re.match(r"\W*(yes|no)\b", text, flags=re.IGNORECASE)
+    if not match:
+        return "insufficient", "unparseable output"
+    return ("suspect" if match.group(1).lower() == "yes" else "normal"), ""
 
 
 class VLMBackend(Protocol):
@@ -232,12 +250,13 @@ class HailoVLMBackend:
     """
 
     def __init__(self, hef: str, optimize_memory_on_device: bool = False, on_demand: bool = False,
-                 idle_unload_s: float = 60.0, clock=time.monotonic):
+                 idle_unload_s: float = 60.0, clock=time.monotonic, prompt_style: str = "json"):
         import threading
 
         self.hef = str(hef)
         self.optimize_memory_on_device = optimize_memory_on_device
         self.on_demand, self.idle_unload_s, self._clock = on_demand, idle_unload_s, clock
+        self.parse = parse_yes_no if prompt_style == "yes_no" else parse_decision
         self._lock = threading.RLock()
         self._vlm = None
         self._frame_hw = (336, 336)
@@ -293,7 +312,7 @@ class HailoVLMBackend:
                                           do_sample=False)  # greedy, like the MLX backend; HailoRT rejects temperature 0
             self._last_used = self._clock()
         text = text.split("<|im_end|>")[0].strip()  # the end-of-turn token can stay on the string
-        decision, reason = parse_decision(text)
+        decision, reason = self.parse(text)
         ms = (time.perf_counter() - t0) * 1000
         return VLMResult(decision, text, ms, reason, source="vlm", timings={"qwen": ms})
 
@@ -360,7 +379,8 @@ def make_backend(cfg: dict) -> VLMBackend:
 
         h = hailo.settings()
         return HailoVLMBackend(str(resolve(cfg.get("hailo_hef", "models/hailo/Qwen2-VL-2B-Instruct.hef"))),
-                               h["optimize_memory_on_device"], h["vlm_on_demand"], h["idle_unload_s"])
+                               h["optimize_memory_on_device"], h["vlm_on_demand"], h["idle_unload_s"],
+                               prompt_style=cfg.get("prompt_style", "json"))
     if kind == "probe":
         from .config import resolve
         from .probe import HailoCLIPEmbedder, ProbeBackend

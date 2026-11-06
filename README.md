@@ -26,7 +26,7 @@ device (no cloud inference, no subscription); only the alert itself is meant to 
 |---|---|
 | Video / camera source, YOLOX-L detector + vendored ByteTrack, protected zones (drawn, or auto = detected couch), episode state machine | implemented, unit-tested, runs on real clips on the Mac |
 | Qwen2-VL-2B judge (verdict + visual assessment), alert card, demo view | implemented; default judge |
-| Hailo-10H backends (detector, VLM, optional CLIP) on one shared NPU device | run on a real UGen300 (first run 2026-11-06); **the VLM prompt does not work on the quantised model yet** ([details](docs/STAGE2_PORT.md#known-issue-the-json-prompt-does-not-work-on-the-quantised-vlm)) |
+| Hailo-10H backends (detector, VLM, optional CLIP) on one shared NPU device | run on a real UGen300 (first run 2026-11-06); accuracy not measured; the quantised VLM uses a yes / no prompt ([details](docs/STAGE2_PORT.md#the-quantised-vlm-needs-a-yes--no-prompt)) |
 | Windows host (detector on CPU, VLM on an NVIDIA GPU for development) | runs; verdicts checked on a handful of photos only |
 | Optional CLIP classifier (`probe`, `either`) | code kept; no Stage II classifier trained yet |
 | Latency instrumentation (raw per-stage timings, P50 / P95) | implemented |

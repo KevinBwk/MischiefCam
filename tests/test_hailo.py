@@ -416,6 +416,7 @@ def bringup(fake_hailo, tmp_path):
     cfg = load_config()
     cfg["detector"].update(backend="hailo", hailo={"hef": str(tmp_path / "yolox_l_leaky.hef")})
     cfg["vlm"].update(hailo_hef=str(tmp_path / "vlm.hef"), hailo_clip_hef=str(tmp_path / "clip.hef"))
+    FakeVLM.reply = '{"decision": "normal", "reason": "resting"}'
     return cfg
 
 
@@ -493,3 +494,23 @@ def test_bringup_does_not_blame_memory_for_a_format_error(bringup, monkeypatch):
     runner = Bringup(bringup, None, concurrent_s=0.05)
     runner.run()
     assert runner.advice() == []
+
+
+def test_hailo_yes_no_style_maps_the_reply(fake_hailo):
+    FakeVLM.reply = "No. The dog<|im_end|>"
+    backend = HailoVLMBackend("vlm.hef", prompt_style="yes_no")
+    image = Image.new("RGB", (64, 48))
+    assert backend.infer(VLMRequest(images=(image,), prompt="p", max_new_tokens=3)).decision == "normal"
+
+
+def test_make_backend_passes_the_prompt_style(fake_hailo):
+    FakeVLM.reply = "Yes"
+    backend = make_backend({"backend": "hailo", "prompt_style": "yes_no"})
+    image = Image.new("RGB", (64, 48))
+    assert backend.infer(VLMRequest(images=(image,), prompt="p", max_new_tokens=3)).decision == "suspect"
+
+
+def test_bringup_fails_a_prompt_that_ignores_the_image(bringup):
+    FakeVLM.reply = '{"decision": "suspect", "reason": "copied"}'  # what the JSON prompt does on the quantised VLM
+    got = statuses(Bringup(bringup, None, concurrent_s=0.05).run())
+    assert got["VLM verdicts"] == "PASS" and got["VLM on blank frames"] == "FAIL"

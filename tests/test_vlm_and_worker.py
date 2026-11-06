@@ -7,7 +7,7 @@ import numpy as np
 from PIL import Image
 
 from core.types import VLMRequest
-from core.vlm import FakeVLMBackend, build_prompt, make_backend, parse_decision
+from core.vlm import FakeVLMBackend, build_prompt, make_backend, parse_decision, parse_yes_no
 from core.worker import VLMWorker
 
 
@@ -31,6 +31,19 @@ def test_parse_reply_cut_off_before_the_decision_is_insufficient():
 def test_parse_label_followed_by_more_words():
     assert parse_decision("suspect. The dog's")[0] == "suspect"
     assert parse_decision("it might be normal")[0] == "insufficient"  # only a leading label counts
+
+
+def test_yes_no_answers_map_to_decisions():
+    assert parse_yes_no("Yes. T")[0] == "suspect"
+    assert parse_yes_no("no.")[0] == "normal"
+    assert parse_yes_no("```json")[0] == "insufficient"
+    assert parse_yes_no("notably")[0] == "insufficient"
+
+
+def test_yes_no_prompt_names_the_target_and_json_stays_the_default():
+    assert "sofa" in build_prompt("sofa", style="yes_no") and "yes or no" in build_prompt("sofa", style="yes_no")
+    assert "4 images" in build_prompt("sofa", 4, style="yes_no")
+    assert '"decision"' in build_prompt("sofa")
 
 
 def test_parse_garbage_is_insufficient_not_normal():

@@ -32,6 +32,7 @@ class PipelineConfig:
     context_classes: tuple[str, ...] = ()  # detector classes used only as context (e.g. couch), never tracked as pets
     auto_zone_min_score: float = 0.5  # confidence needed to add a new (non-overlapping) box to an auto zone
     max_new_tokens: int = 48
+    prompt_style: str = "json"  # "json" | "yes_no" ([vlm] prompt_style)
     explain_max_new_tokens: int = 96  # the visual-assessment JSON is longer than a verdict
     frames: int = 1            # frames per judgement (multi-frame when > 1)
     frame_gap_s: float = 0.5   # minimum media-time gap between the frames sent together
@@ -210,7 +211,7 @@ class Pipeline:
             crop_dir.mkdir(parents=True, exist_ok=True)
             for i, im in enumerate(images):
                 im.save(crop_dir / f"{episode_id}_{int(pts * 1000)}_{i}.jpg")
-        request = VLMRequest(images=tuple(images), prompt=build_prompt(roi.name, len(images), self.cfg.frame_gap_s),
+        request = VLMRequest(images=tuple(images), prompt=build_prompt(roi.name, len(images), self.cfg.frame_gap_s, self.cfg.prompt_style),
                              max_new_tokens=self.cfg.max_new_tokens, probe_images=probe_images)
         self._episode_meta[episode_id] = (track_id, roi_id)
         self.worker.submit(episode_id, pts, request, owner=self)

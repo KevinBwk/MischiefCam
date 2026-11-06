@@ -42,4 +42,4 @@ CPU give the same boxes (median IoU 0.999) at about 25 vs 120 ms per frame.
 
 ## Open items
 
-1. The prompt for the quantised VLM on the Hailo-10H: see the known issue in [STAGE2_PORT.md](STAGE2_PORT.md).
+1. How well the yes / no prompt separates chewing on the Hailo-10H: see [STAGE2_PORT.md](STAGE2_PORT.md).

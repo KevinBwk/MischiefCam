@@ -223,7 +223,7 @@ class Runner(threading.Thread):
             from PIL import Image
 
             warm = VLMRequest(images=(Image.new("RGB", (vc["input_size"], vc["input_size"])),),
-                              prompt=build_prompt("sofa"), max_new_tokens=vc["max_new_tokens"])
+                              prompt=build_prompt("sofa", style=vc.get("prompt_style", "json")), max_new_tokens=vc["max_new_tokens"])
             backend.infer(warm)  # "either": the classifier (and the VLM when the classifier says normal)
             if worker.explainer is not None:
                 worker.explainer.infer(warm)  # the VLM itself, whatever the classifier said
@@ -317,7 +317,8 @@ class Runner(threading.Thread):
                         PipelineConfig(bbox_expand=cfg["roi"]["bbox_expand"], min_overlap=cfg["roi"]["min_overlap"],
                                        vlm_input_size=vc["input_size"], crop_mode=vc.get("crop", "animal"), probe_crop_mode=probe_crop(vc),
                                        context_classes=tuple(self.cfg["detector"].get("context_classes", [])),
-                                       max_new_tokens=vc["max_new_tokens"], frames=vc.get("frames", 1),
+                                       max_new_tokens=vc["max_new_tokens"], prompt_style=vc.get("prompt_style", "json"),
+                                       frames=vc.get("frames", 1),
                                        frame_gap_s=vc.get("frame_gap_s", 0.5), save_crops=False, output_dir=out_dir),
                         on_frame=on_frame)
         try:

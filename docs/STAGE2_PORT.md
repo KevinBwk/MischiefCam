@@ -37,7 +37,7 @@ hardware, so Mac thresholds would not transfer).
 | Stage | Mac (2026-11-03) | Hailo-10H vendor figure | UGen300 measured (2026-11-06) |
 |---|---|---|---|
 | Detector per frame | YOLOX-L on CoreML, P50 ≈ 26–29 ms | 44.9 FPS ≈ 22 ms | P50 57 ms, P95 59 ms |
-| VLM verdict | P50 ≈ 375 ms | 1.02 s first token + 7.04 tokens/s | about 2.3 s + 0.25 s per token (4 tokens/s): 6.3 s at 16 tokens, 11.3 s for a full JSON reply |
+| VLM verdict | P50 ≈ 375 ms | 1.02 s first token + 7.04 tokens/s | about 2.3 s + 0.25 s per token (4 tokens/s): 2.4 s for yes / no, 11.3 s for a full JSON reply |
 | Classifier per review (optional) | ≈ 20 ms (Stage I) | 51.5 FPS ≈ 19 ms | not measured |
 
 Measured on a laptop USB-C port that advertises 0.9 A; HailoRT warns that the module may then run in
@@ -45,19 +45,26 @@ reduced-performance mode, so these may improve on a 3 A port.
 
 - **Memory:** detector, VLM and CLIP all load together in the 8 GB.
 - **The VLM blocks the chip.** A detector frame waits for the whole VLM reply, and raising its scheduler priority
-  to 31 changes nothing. Detection pauses for each review (`max_detector_gap_s` 6.3 s at 16 tokens), so
+  to 31 changes nothing. Detection pauses for each review, so
   `config/ugen300.toml` keeps replies short and the backends wait up to 30 s per frame.
 - **`VDevice.release()`** was safe here: the device came back after a forced release and a new process could
   open it (one run, HailoRT 5.3.2 on Windows). `release_on_exit` stays false by default.
 
-## Known issue: the JSON prompt does not work on the quantised VLM
+## The quantised VLM needs a yes / no prompt
 
-On the Hailo A8W4 weights, `build_prompt()` returns the first option in its list whatever the image shows: it
-answered `suspect` on 5 of 6 test photos, on a room with no dog, and on black and noise images, and `normal` on all
-six when the options were reversed. Frames reach the model correctly (its open descriptions are accurate). A plain
-yes / no question does depend on the image: "Is there a dog" was right on 6 of 6 photos, and "Is a dog biting a
-sofa" separated dogs far from the sofa from dogs at it on generated frames, with misses. Neither is an accuracy
-result. The prompt for the Hailo backend has to change before any evaluation.
+On the Hailo A8W4 weights the JSON prompt returns its first option whatever the image shows: `suspect` on 5 of 6
+test photos, on a room with no dog, and on black and noise images, and `normal` on all six when the options were
+reversed. Frames reach the model correctly (its open descriptions are accurate). `config/ugen300.toml` therefore uses
+`prompt_style = "yes_no"` ("Is a dog biting a sofa in this image? Answer yes or no."); `scripts/hailo_bringup.py` fails
+if a black or noise frame gives `suspect`. Mac and GPU backends keep the JSON prompt.
+
+Measured 2026-11-06 with 3 tokens: 2.4 s per verdict, 2.5 s detector gap. No on the five dog photos and on blank
+frames; on six generated frames one yes and five no, and two of those no answers were chewing frames. This is a
+check on a handful of frames, not an accuracy result.
+
+**Verdicts near the boundary flip.** The dog chewing a toy on an armchair gave yes or no as the crop or the resolution
+changed slightly, and the full pipeline alerted on it. The reply has no "insufficient" and no reason. Whether
+`[state] vlm_confirmations` or `[vlm] frames` helps has to be measured on footage.
 
 ## Plan
 
