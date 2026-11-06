@@ -19,6 +19,20 @@ def test_parse_json_with_surrounding_text():
     assert parse_decision('Sure! {"decision":"normal","reason":"sleeping"} done')[0] == "normal"
 
 
+def test_parse_reply_cut_off_after_the_decision():
+    assert parse_decision('```json\n{\n  "decision": "suspect",') == ("suspect", "")
+    assert parse_decision('```json\n{\n  "decision": "suspect",\n  "reason": "the dog\'s mouth is on the') == ("suspect", "")
+
+
+def test_parse_reply_cut_off_before_the_decision_is_insufficient():
+    assert parse_decision('```json\n{\n  "decision": "sus') == ("insufficient", "unparseable output")
+
+
+def test_parse_label_followed_by_more_words():
+    assert parse_decision("suspect. The dog's")[0] == "suspect"
+    assert parse_decision("it might be normal")[0] == "insufficient"  # only a leading label counts
+
+
 def test_parse_garbage_is_insufficient_not_normal():
     assert parse_decision("the dog is cute") == ("insufficient", "unparseable output")
 

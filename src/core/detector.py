@@ -200,7 +200,7 @@ class HailoDetector:
         min_score: float = 0.35,
         context_classes: list[str] | None = None,
         tracker: dict | None = None,
-        timeout_ms: int = 10000,
+        timeout_ms: int = 30000,  # measured on the UGen300: a frame waits for the whole VLM reply, priority does not help
     ):
         import threading
 

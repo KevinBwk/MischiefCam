@@ -7,3 +7,4 @@ backend = "hailo"
 [vlm]
 backend = "hailo"
 runtime = "hailo"
+max_new_tokens = 16        # the VLM blocks the detector for its whole reply; about 2.3 s + 0.25 s per token, decision only

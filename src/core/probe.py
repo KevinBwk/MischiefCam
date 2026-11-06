@@ -125,7 +125,7 @@ class HailoCLIPEmbedder:
     SIZE = 224
     DIM = 512
 
-    def __init__(self, hef: str = "models/hailo/clip_vit_b_16_image_encoder.hef", timeout_ms: int = 10000):
+    def __init__(self, hef: str = "models/hailo/clip_vit_b_16_image_encoder.hef", timeout_ms: int = 30000):
         import threading
 
         from hailo_platform import FormatType  # lazy: only installed on the Hailo host
@@ -148,7 +148,7 @@ class HailoCLIPEmbedder:
 
         # uint8 0-255 RGB; mean/std normalisation is inside the HEF, so none on the host
         img = image.convert("RGB").resize((self.SIZE, self.SIZE), Image.BICUBIC)
-        return np.ascontiguousarray(np.asarray(img, dtype=np.uint8))
+        return np.array(img, dtype=np.uint8)  # a copy: HailoRT refuses the read-only view np.asarray gives
 
     def embed(self, images: list) -> np.ndarray:
         if not images:

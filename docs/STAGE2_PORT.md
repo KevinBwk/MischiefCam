@@ -5,13 +5,13 @@ The Stage I prototype ran on a Mac (Apple M4 Pro, 24 GB). The UGen300 is a USB a
 Linux and Android hosts, not macOS ([spec](https://www.asus.com/motherboards-components/ai-accelerator/ugen/ugen300-usb-8g/techspec/)),
 so Stage II runs on a Windows or Linux host. Bring-up starts on Windows 11: the ASUS driver package ships
 HailoRT 5.3.2 with the USB driver, and its `hailort` wheels cover Python 3.10 to 3.13. Vendor facts below
-were checked 2026-10-24 to 2026-11-06; our own on-device numbers do not exist yet.
+were checked 2026-10-24 to 2026-11-06. On-device numbers below are from a first run on 2026-11-06.
 
 ## What moves where
 
-The Hailo backends are unit-tested with a mocked `hailo_platform`, and their API use was checked against
-the real HailoRT 5.3.2 package and the v5.3.0 HEFs (no device needed: see Plan, step 1). They have **not run
-on the device yet**.
+The Hailo backends run on a real UGen300 (HailoRT and firmware 5.3.2, v5.3.0 HEFs): `scripts/hailo_bringup.py`
+passes all checks and `mcam` completes a clip with detection, VLM review and an alert. No accuracy has been
+measured on the device yet.
 
 | Component | On the Mac (development) | On the UGen300 | Config |
 |---|---|---|---|
@@ -32,17 +32,32 @@ and is not loaded by default. A new classifier would be trained with `mcam-train
 data and, on the UGen300, on HEF embeddings (CLIP top-1 drops 68.6% → 64.6% on CIFAR-100 on
 hardware, so Mac thresholds would not transfer).
 
-## Expected timing (vendor single-model figures, not measured together)
+## Timing
 
-| Stage | Mac (measured, 2026-11-03) | Hailo-10H (vendor figure) | Implication |
+| Stage | Mac (2026-11-03) | Hailo-10H vendor figure | UGen300 measured (2026-11-06) |
 |---|---|---|---|
-| Detector per frame | YOLOX-L on CoreML, P50 ≈ 26–29 ms | yolox_l_leaky 44.9 FPS ≈ 22 ms (batch 1) | fine at 5–10 FPS |
-| VLM verdict (~20–30 tokens) | P50 ≈ 375 ms (four real clips) | 1.02 s first token + 7.04 tokens/s ≈ 4–5 s | alerts arrive seconds later than on the Mac |
-| VLM visual assessment (~60–80 tokens) | – | ≈ 10–12 s | the card updates later; the alert itself is not delayed |
-| Classifier per review (optional) | ≈ 20 ms (Stage I) | clip_vit_b_16 51.5 FPS ≈ 19 ms | fine |
+| Detector per frame | YOLOX-L on CoreML, P50 ≈ 26–29 ms | 44.9 FPS ≈ 22 ms | P50 57 ms, P95 59 ms |
+| VLM verdict | P50 ≈ 375 ms | 1.02 s first token + 7.04 tokens/s | about 2.3 s + 0.25 s per token (4 tokens/s): 6.3 s at 16 tokens, 11.3 s for a full JSON reply |
+| Classifier per review (optional) | ≈ 20 ms (Stage I) | 51.5 FPS ≈ 19 ms | not measured |
 
-Qwen2-VL alone is 2.18 GB of the 8 GB. Whether detector, VLM (and CLIP) stay resident together
-is **unverified**.
+Measured on a laptop USB-C port that advertises 0.9 A; HailoRT warns that the module may then run in
+reduced-performance mode, so these may improve on a 3 A port.
+
+- **Memory:** detector, VLM and CLIP all load together in the 8 GB.
+- **The VLM blocks the chip.** A detector frame waits for the whole VLM reply, and raising its scheduler priority
+  to 31 changes nothing. Detection pauses for each review (`max_detector_gap_s` 6.3 s at 16 tokens), so
+  `config/ugen300.toml` keeps replies short and the backends wait up to 30 s per frame.
+- **`VDevice.release()`** was safe here: the device came back after a forced release and a new process could
+  open it (one run, HailoRT 5.3.2 on Windows). `release_on_exit` stays false by default.
+
+## Known issue: the JSON prompt does not work on the quantised VLM
+
+On the Hailo A8W4 weights, `build_prompt()` returns the first option in its list whatever the image shows: it
+answered `suspect` on 5 of 6 test photos, on a room with no dog, and on black and noise images, and `normal` on all
+six when the options were reversed. Frames reach the model correctly (its open descriptions are accurate). A plain
+yes / no question does depend on the image: "Is there a dog" was right on 6 of 6 photos, and "Is a dog biting a
+sofa" separated dogs far from the sofa from dogs at it on generated frames, with misses. Neither is an accuracy
+result. The prompt for the Hailo backend has to change before any evaluation.
 
 ## Plan
 
@@ -52,9 +67,7 @@ is **unverified**.
    and reboot ([ASUS guide](https://github.com/Asus-UGen-Series/UGen300-Demo-Package-Windows-User-Guide)). The Linux
    `UGen300_USB_FW_Upgrade` package does not apply on Windows. Use HEFs from the matching v5.3.0 paths in
    `models/hailo/`; the code never downloads them.
-2. **Verify the backends on the device** with `scripts/hailo_bringup.py`: HEF input / output names, the detector's NMS output
-   layout, the CLIP output size (512), the VLM `input_frame_shape`, memory with all models loaded,
-   and whether `VDevice.release()` is safe on the host (`[hailo] release_on_exit`).
+2. **Verify the backends on the device** with `scripts/hailo_bringup.py` (done 2026-11-06, see Timing).
 3. **Collect real, consented footage** (see Training data); label it blind with `mcam-label`.
 4. **Tune and evaluate** on that footage: detector thresholds (YOLOX scores some dogs lower than
    YOLOv8 did, e.g. a curled white dog on a blanket), zone settings, VLM prompt. Then run a frozen,

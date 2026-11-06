@@ -38,6 +38,8 @@ class FakeIO:
         self.format = fmt
 
     def set_buffer(self, buf):
+        if not buf.flags.writeable:  # the real binding raises this too
+            raise ValueError("array is not writeable")
         self.buffer = buf
 
     def get_buffer(self):
@@ -131,13 +133,15 @@ class FakeVLM:
         return (336, 336, 3)
 
     def input_frame_format_type(self):
-        return types.SimpleNamespace(name="UINT8")
+        return np.dtype("uint8")  # HailoRT 5.3.2 returns a numpy dtype, not a FormatType
 
     def clear_context(self):
         FakeVLM.log.append("clear")
 
     def generate_all(self, prompt, frames, **kw):
         FakeVLM.log.append("generate")
+        assert all(f.flags.writeable for f in frames)
+        assert kw.get("temperature", 1.0) > 0  # the real call fails with HAILO_INVALID_ARGUMENT otherwise
         self.calls.append((prompt, frames, kw))
         return FakeVLM.reply
 
@@ -469,8 +473,8 @@ def test_compare_boxes_needs_the_same_class_in_the_same_place():
 
 
 def test_vlm_refuses_a_frame_type_it_cannot_send(fake_hailo, monkeypatch):
-    monkeypatch.setattr(FakeVLM, "input_frame_format_type", lambda self: types.SimpleNamespace(name="FLOAT32"))
-    with pytest.raises(ValueError, match="FLOAT32"):
+    monkeypatch.setattr(FakeVLM, "input_frame_format_type", lambda self: np.dtype("float32"))
+    with pytest.raises(ValueError, match="float32"):
         HailoVLMBackend("vlm.hef")
 
 
@@ -482,3 +486,10 @@ def test_vdevice_finalizer_only_runs_when_release_is_allowed(fake_hailo, release
     hailo._vdevice = None
     gc.collect()
     assert (ref() is not None) is survives
+
+
+def test_bringup_does_not_blame_memory_for_a_format_error(bringup, monkeypatch):
+    monkeypatch.setattr(FakeVLM, "input_frame_shape", lambda self: (448, 448, 3))
+    runner = Bringup(bringup, None, concurrent_s=0.05)
+    runner.run()
+    assert runner.advice() == []

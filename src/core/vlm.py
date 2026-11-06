@@ -100,8 +100,9 @@ def parse_explanation(text: str) -> dict:
 def parse_decision(text: str) -> tuple[Decision, str]:
     """Extract (decision, reason) from model output. Unparseable output -> insufficient.
 
-    Accepts the requested JSON, or an answer that is exactly one label (small VLMs
-    often reply with just "suspect"). Anything else is treated as insufficient.
+    Accepts the requested JSON, JSON cut off by max_new_tokens once the decision is out (the UGen300
+    config keeps replies short because the VLM blocks the chip), or an answer that starts with a label
+    (small VLMs often reply with just "suspect"). Anything else is treated as insufficient.
     """
     bare = text.strip().strip(".!\"'`").strip().lower()
     if bare in DECISIONS:
@@ -115,6 +116,11 @@ def parse_decision(text: str) -> tuple[Decision, str]:
                 return decision, str(data.get("reason", "")).strip()  # type: ignore[return-value]
         except json.JSONDecodeError:
             pass
+    labels = "|".join(DECISIONS)
+    match = re.search(rf'"decision"\s*:\s*"({labels})"', text, flags=re.IGNORECASE) \
+        or re.match(rf"\W*({labels})\b", text, flags=re.IGNORECASE)
+    if match:
+        return match.group(1).lower(), ""  # type: ignore[return-value]
     return "insufficient", "unparseable output"
 
 
@@ -248,7 +254,7 @@ class HailoVLMBackend:
         h, w = self._vlm.input_frame_shape()[:2]  # (336, 336, 3) uint8 RGB for Qwen2-VL-2B; ask, don't hard-code
         self._frame_hw = (int(h), int(w))
         frame_type = self._vlm.input_frame_format_type()
-        if getattr(frame_type, "name", frame_type) != "UINT8":  # _frames() sends uint8
+        if str(getattr(frame_type, "name", frame_type)).lower() != "uint8":  # _frames() sends uint8
             raise ValueError(f"{self.hef} expects {frame_type} frames, not UINT8")
         self._last_used = self._clock()
 
@@ -270,8 +276,7 @@ class HailoVLMBackend:
         from PIL import Image
 
         h, w = self._frame_hw
-        return [np.ascontiguousarray(np.asarray(im.convert("RGB").resize((w, h), Image.BICUBIC), dtype=np.uint8))
-                for im in images]
+        return [np.array(im.convert("RGB").resize((w, h), Image.BICUBIC), dtype=np.uint8) for im in images]  # writable copy
 
     def infer(self, request: VLMRequest) -> VLMResult:
         t0 = time.perf_counter()
@@ -285,7 +290,7 @@ class HailoVLMBackend:
                        + [{"type": "text", "text": request.prompt}]}]
             self._vlm.clear_context()  # context persists between calls; every verdict must be independent
             text = self._vlm.generate_all(prompt=prompt, frames=frames, max_generated_tokens=request.max_new_tokens,
-                                          do_sample=False, temperature=0.0)  # greedy, like the MLX backend
+                                          do_sample=False)  # greedy, like the MLX backend; HailoRT rejects temperature 0
             self._last_used = self._clock()
         text = text.split("<|im_end|>")[0].strip()  # the end-of-turn token can stay on the string
         decision, reason = parse_decision(text)

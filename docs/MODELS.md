@@ -42,7 +42,4 @@ CPU give the same boxes (median IoU 0.999) at about 25 vs 120 ms per frame.
 
 ## Open items
 
-1. How many HEFs stay resident together in the UGen300's 8 GB (no official guidance found).
-2. Whether the detector's NMS boxes are normalised to 0-1: not documented, so `scripts/hailo_bringup.py`
-   checks it on the device. The v5.3.0 HEFs match the backends: `yolox_l_leaky` takes (640, 640, 3) and returns
-   NMS_BY_CLASS (80, 5, 100); CLIP takes (224, 224, 3) and returns (1, 1, 512).
+1. The prompt for the quantised VLM on the Hailo-10H: see the known issue in [STAGE2_PORT.md](STAGE2_PORT.md).

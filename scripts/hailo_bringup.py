@@ -294,8 +294,10 @@ class Bringup:
 
     def advice(self) -> list[str]:
         out = []
-        if not self.passed("VLM load beside detector") and self.passed("vlm HEF") and self.passed("detector load"):
-            out.append("The VLM does not fit beside the detector: try [hailo] vlm_on_demand = true "
+        vlm_load = next((s for s in self.steps if s.name == "VLM load beside detector"), None)
+        if vlm_load and vlm_load.status == "FAIL" and "ValueError" not in vlm_load.note \
+                and self.passed("vlm HEF") and self.passed("detector load"):
+            out.append("The VLM may not fit beside the detector: try [hailo] vlm_on_demand = true "
                        "or optimize_memory_on_device = true.")
         if not self.passed("CLIP load beside both") and self.passed("clip HEF") and self.passed("VLM load beside detector"):
             out.append("CLIP does not fit beside both: the default VLM-only judge is unaffected; "
