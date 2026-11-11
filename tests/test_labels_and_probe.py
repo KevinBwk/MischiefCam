@@ -290,3 +290,12 @@ def test_make_embedder_picks_onnx_by_default(monkeypatch):
     probe.make_embedder("openai/clip-vit-base-patch16")
     assert Path(seen["onnx"]).as_posix().endswith("models/clip_vit_b_16/clip_vit_b_16.onnx")
     assert seen["hf"] == "openai/clip-vit-base-patch16"
+
+
+def test_make_embedder_picks_the_hailo_hef(monkeypatch):
+    from core import probe
+
+    seen = {}
+    monkeypatch.setattr(probe, "HailoCLIPEmbedder", lambda path: seen.setdefault("hef", path))
+    probe.make_embedder(probe.HAILO_CLIP_ID)
+    assert Path(seen["hef"]).as_posix().endswith("models/hailo/clip_vit_b_16_image_encoder.hef")
