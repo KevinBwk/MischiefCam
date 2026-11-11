@@ -10,8 +10,9 @@ were checked 2026-10-24 to 2026-11-06. On-device numbers below are from a first 
 ## What moves where
 
 The Hailo backends run on a real UGen300 (HailoRT and firmware 5.3.2, v5.3.0 HEFs): `scripts/hailo_bringup.py`
-passes all checks and `mcam` completes a clip with detection, VLM review and an alert. No accuracy has been
-measured on the device yet.
+passes all checks and `mcam` completes a clip with detection, VLM review and an alert. Accuracy has been
+measured on simulated clips only ([Evaluation on simulated clips](#evaluation-on-simulated-clips)); there is no
+real-home result.
 
 | Component | On the Mac (development) | On the UGen300 | Config |
 |---|---|---|---|
@@ -66,6 +67,71 @@ check on a handful of frames, not an accuracy result.
 changed slightly, and the full pipeline alerted on it. The reply has no "insufficient" and no reason. Whether
 `[state] vlm_confirmations` or `[vlm] frames` helps has to be measured on footage.
 
+## Evaluation on simulated clips
+
+Every number in this section comes from generated clips, not from real homes. Real footage of a dog biting a
+sofa, recorded with the owners' consent, was not available for Stage II.
+
+**Dataset (2026-11-11).** 82 Wan 2.2 clips (Apache-2.0) in `data/stage2/manifest.json` (git-ignored), in 25
+generated living rooms (`sofaB` … `sofaAA`), 2 to 5 s each, fabric damage only (no stuffing). Each clip was
+accepted by two reviewers (Claude and Codex, from frames and motion checks), then watched again during labelling,
+where the user removed 3 more (a sofa floating, a paw touching nothing). 12 test clips made with MiniMax H3 were
+also dropped, because its Community License restricts the use of its outputs. Removed clips and the reasons are
+kept in `data/stage2_removed/`.
+
+**Labels.** `mcam-label` showed the clips under anonymous names (`c001` …, shuffled) with segments
+pre-filled from the reviewers' agreed spans. The user then checked every clip, moved the spans on 36, changed the
+clip-level answer on 5, and marked unusable clips (the page removes them from the manifest). So the labels are
+"AI pre-label, human review", not blind. Result: 34 clips with chewing on the sofa, 48 without (toy, sniffing,
+licking, paw on sofa, sitting, walking, resting). Every clip is marked simulated.
+
+**Detector tiling (whole-room camera).** A home camera that sees the whole room shows the dog much smaller than
+the generated clips do (dog ≈ 13% of the frame). To simulate that, each frame was shrunk to 0.3 inside a
+1664×960 canvas (dog ≈ 1.2% of the frame). Share of sampled frames where the dog was found (score ≥ 0.35), and
+detector time per frame, on the UGen300, detector alone:
+
+| `[detector] tiles` | dog ≈ 13% | dog ≈ 1.2% | time per frame |
+|---|---|---|---|
+| `[]` (single pass) | 95.6% | 88.4% | 56 ms |
+| `[2, 1]` | 98.2% | 96.7% | 169 ms |
+| `[2, 2]` | 98.9% | 98.4% | 282 ms |
+
+At 5 frames per second the budget is 200 ms, so `[2, 1]` fits and `[2, 2]` does not. Tiling is off by default;
+use `tiles = [2, 1]` for a whole-room camera.
+
+**Full pipeline on the UGen300** (detector, ByteTrack, auto zone on the detected couch, yes / no VLM; all 82
+clips; `scripts/batch_run.py`). "Whole room" is the 0.3 shrink above:
+
+| Run | chewing clips caught | clips with a false alert | chewing → alert (media time) | detector P50 | VLM verdict | longest detector pause |
+|---|---|---|---|---|---|---|
+| clips as generated, single pass | 10 / 34 (29%, 95% CI 17–46%) | 4 / 48 | P50 2.0 s, P95 2.0 s | 58 ms | 2.44 s | 2.5 s |
+| whole room, single pass | 6 / 34 (18%, 95% CI 8–34%) | 2 / 48 | P50 2.1 s, P95 4.5 s | 58 ms | 2.44 s | 2.5 s |
+| whole room, `tiles = [2, 1]` | 12 / 34 (35%, 95% CI 22–52%) | 2 / 48 | P50 2.0 s, P95 3.3 s | 173 ms | 2.45 s | 5.1 s |
+
+What limits recall:
+
+- **The VLM verdict.** Even on the clips as generated, the VLM said yes on 10 of the 23 chewing clips it was
+  shown. The quantised 2B VLM with a yes / no prompt is the main bottleneck, not the distance.
+- **Clip length.** The detector found the dog in 95–96% of the frames of the chewing clips in every run, yet 11
+  (as generated), 15 (whole room) and 6 (whole room, tiled) chewing clips were never sent to the VLM. The zone
+  needs 2 s of dwell and a verdict takes 2.5 s, while the clips are 2 to 5 s long, so a clip can end first. A
+  continuous camera may miss fewer this way; that is not measured here.
+- **Tiling** brings the whole-room run back to the clips-as-generated level (12 vs 10 caught, 2 vs 4 clips
+  with a false alert). It costs three times the detector time and doubles the longest pause while a verdict
+  runs (5.1 s), because tiles and VLM share the chip.
+
+The numbers are small (34 chewing clips, wide intervals) and simulated; they rank settings, they do not predict a
+real home.
+
+The longest detector pause is the VLM blocking the chip ([Timing](#timing)): while a verdict runs, no frame is
+detected for about 2.5 s.
+
+**Classifier probe (preliminary).** A logistic head on CLIP image embeddings of the contact crop, trained
+leave-one-scene-out on 84 of the generated clips with the reviewers' labels (before the human review), separated
+chewing from not chewing with a clip AUC of 0.88 (0.90 within scenes; permutation p = 0.005). Positives from
+rooms unlike the others scored lowest; paw-on-sofa and licking were the hardest negatives. It has not been rerun
+on the reviewed labels and no Stage II classifier is shipped.
+
 ## Plan
 
 1. **Bring-up** (Windows host + UGen300): install HailoRT 5.3.2 from the
@@ -75,13 +141,12 @@ changed slightly, and the full pipeline alerted on it. The reply has no "insuffi
    `UGen300_USB_FW_Upgrade` package does not apply on Windows. Use HEFs from the matching v5.3.0 paths in
    `models/hailo/`; the code never downloads them.
 2. **Verify the backends on the device** with `scripts/hailo_bringup.py` (done 2026-11-06, see Timing).
-3. **Collect real, consented footage** (see Training data); label it blind with `mcam-label`.
-4. **Tune and evaluate** on that footage: detector thresholds (YOLOX scores some dogs lower than
-   YOLOv8 did, e.g. a curled white dog on a blanket), zone settings, VLM prompt. Then run a frozen,
-   new held-out set once (the Stage I test set is not reused).
+3. **Build the evaluation set** from generated clips (done 2026-11-11, see
+   [Evaluation on simulated clips](#evaluation-on-simulated-clips)). Real footage is not expected for Stage II.
+4. **Tune** detector thresholds, zone settings and the VLM prompt on the generated rooms, scored leave-one-room-out.
 5. **Measure on device** with `scripts/batch_run.py` and `scripts/latency_report.py`: per-stage
-   P50 / P95, chewing-to-alert delay, precision and recall with Wilson intervals, false alerts per hour,
-   all per scene, on real footage.
+   P50 / P95, chewing-to-alert delay, precision and recall with Wilson intervals, false alerts, per scene
+   (first full run done 2026-11-11). Report every result as simulated.
 
 ## Licensing and training data
 
@@ -98,5 +163,11 @@ changed slightly, and the full pipeline alerted on it. The reply has no "insuffi
 - **Training data.** Stage I clips were generated with Google Flow (Veo). Google's Terms of
   Service do not allow using AI-generated content from its services to develop machine-learning
   models, so none of those clips, labels or the classifier trained on them is used in Stage II.
-  Stage II trains and calibrates on real footage recorded with the owners' consent (or on data
-  whose license permits training) and reports results on that footage.
+  Stage II uses clips generated locally with Wan 2.2 in Wan2GP: a text-only start frame from the
+  official 5B model, then motion from the official 14B image-to-video model with the lightx2v
+  Lightning 4-step LoRAs (all Apache-2.0). The rehosted weights were not byte-compared with the
+  originals because they are converted files. Each clip is accepted by two reviewers, its
+  labels are AI pre-labels checked by a person, and its model, prompt, seed and hash are in
+  `data/stage2/manifest.json`. Clips are 2 to 5 seconds long. Clips from models whose licence restricts
+  the use of outputs (MiniMax H3) are not used. Results are reported as simulated and counted separately
+  from any real footage, which needs the owners' consent.
