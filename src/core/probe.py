@@ -27,6 +27,8 @@ from .types import VLMRequest, VLMResult
 
 ONNX_CLIP_ID = "hailo-zoo/clip_vit_b_16"  # Hailo Model Zoo ONNX of its clip_vit_b_16 HEF (same weights as openai/clip-vit-base-patch16)
 ONNX_CLIP_PATH = "models/clip_vit_b_16/clip_vit_b_16.onnx"  # git-ignored; source and checksums in docs/MODELS.md
+HAILO_CLIP_ID = "hailo/clip_vit_b_16_image_encoder"  # the HEF on the UGen300 (HailoCLIPEmbedder.model_id)
+HAILO_CLIP_PATH = "models/hailo/clip_vit_b_16_image_encoder.hef"
 DEFAULT_EMBED_MODEL = ONNX_CLIP_ID
 
 
@@ -43,6 +45,10 @@ def make_embedder(model_id: str = DEFAULT_EMBED_MODEL) -> Embedder:
         from .config import resolve
 
         return OnnxCLIPEmbedder(str(resolve(ONNX_CLIP_PATH)))
+    if model_id == HAILO_CLIP_ID:  # the UGen300's own (quantised) embeddings; not interchangeable with the ONNX ones
+        from .config import resolve
+
+        return HailoCLIPEmbedder(str(resolve(HAILO_CLIP_PATH)))
     return CLIPEmbedder(model_id)
 
 
