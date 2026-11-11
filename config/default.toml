@@ -9,6 +9,9 @@ backend = "yolox"          # "yolox" (onnxruntime on the host) | "hailo" (Hailo-
 target_classes = ["dog"]   # COCO class names
 context_classes = ["couch"]  # detected in the same pass, used only to aim the "contact" crop
 min_score = 0.35
+tiles = []                 # [cols, rows], e.g. [2, 1] for a whole-room camera: the frame is also run in overlapping tiles
+                           # and the boxes merged; a dog at ~1% of the frame went from 89% to 98% found, ~3x detector time
+tile_overlap = 0.2         # overlap between neighbouring tiles, as a fraction of a tile side
 
 [detector.yolox]           # backend = "yolox": Apache-2.0 detector + vendored MIT ByteTrack (Stage II licensing)
 model = "models/yolox_l_leaky/yolox_l_leaky.onnx"  # Hailo Model Zoo pretrained ONNX of its Hailo-10H HEF; git-ignored, see PROVENANCE.md

@@ -35,3 +35,40 @@ def test_nms_is_per_class():
 def test_unknown_backend():
     with pytest.raises(ValueError):
         make_detector({"backend": "nope", "target_classes": ["dog"]})
+
+
+def test_tile_windows_cover_the_frame_with_overlap():
+    from core.detector import tile_windows
+
+    wins = tile_windows(832, 480, 2, 1, 0.2)
+    assert len(wins) == 2 and wins[0][0] == 0 and wins[-1][2] == 832
+    assert all(w[1] == 0 and w[3] == 480 for w in wins)
+    assert wins[1][0] < wins[0][2]  # the two tiles overlap
+    assert len(tile_windows(832, 480, 2, 2)) == 4
+    assert tile_windows(832, 480, 1, 1) == [(0, 0, 832, 480)]
+
+
+def test_tiled_boxes_shift_tile_boxes_and_merge_duplicates():
+    from core.detector import tiled_boxes
+
+    img = np.zeros((40, 100, 3), np.uint8)
+    img[10:20, 60:70] = 255  # the "dog"
+
+    def run_one(crop):  # finds the bright patch in crop coordinates; sure of it only in a tile (crop < 100 px)
+        ys, xs = np.nonzero(crop[..., 0])
+        if not len(xs):
+            return np.zeros((0, 4), np.float32), np.zeros(0), np.zeros(0, int)
+        box = np.array([[xs.min(), ys.min(), xs.max() + 1, ys.max() + 1]], np.float32)
+        return box, np.array([0.3 if crop.shape[1] == 100 else 0.8]), np.array([16])
+
+    b, s, c = tiled_boxes(run_one, img, None, 0.2, 0.65)
+    assert s.tolist() == [0.3]  # tiles off: just the single pass
+    b, s, c = tiled_boxes(run_one, img, (2, 1), 0.2, 0.65)
+    assert len(s) == 1 and s[0] == pytest.approx(0.8)  # duplicates collapse into the strongest box
+    assert b[0].tolist() == pytest.approx([60, 10, 70, 20])  # tile box shifted back to frame pixels
+
+
+def test_make_detector_rejects_bad_tiles():
+    with pytest.raises(ValueError, match="tiles"):
+        make_detector({"backend": "yolox", "target_classes": ["dog"], "tiles": [2], "min_score": 0.3,
+                       "yolox": {"model": "x", "device": "cpu", "nms_iou": 0.65}})

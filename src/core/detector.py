@@ -85,6 +85,38 @@ def nms_per_class(boxes: np.ndarray, scores: np.ndarray, classes: np.ndarray, io
     return np.array(sorted(keep, key=lambda k: -scores[k]), dtype=int)
 
 
+def tile_windows(w: int, h: int, cols: int, rows: int, overlap: float = 0.2) -> list[tuple[int, int, int, int]]:
+    """(x0, y0, x1, y1) crops of a cols x rows grid; neighbours overlap by `overlap` of a tile side."""
+    def spans(n: int, size: int) -> list[tuple[int, int]]:
+        if n <= 1:
+            return [(0, size)]
+        side = size / (n - (n - 1) * overlap)
+        step = side * (1 - overlap)
+        return [(int(round(i * step)), min(size, int(round(i * step + side)))) for i in range(n)]
+    return [(x0, y0, x1, y1) for y0, y1 in spans(rows, h) for x0, x1 in spans(cols, w)]
+
+
+def tiled_boxes(run_one, image_bgr: np.ndarray, tiles: tuple[int, int] | None, overlap: float,
+                nms_iou: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Run `run_one(crop) -> (boxes, scores, classes)` on the full frame plus each tile, shift tile boxes back
+    to frame pixels and merge with class-aware NMS. Small, distant dogs get more pixels in a tile than in the
+    single 640 px letterbox of a wide frame. `tiles=None` is the plain single pass."""
+    if not tiles or tuple(tiles) == (1, 1):
+        return run_one(image_bgr)
+    h, w = image_bgr.shape[:2]
+    parts = [run_one(image_bgr)]
+    for x0, y0, x1, y1 in tile_windows(w, h, tiles[0], tiles[1], overlap):
+        b, s, c = run_one(image_bgr[y0:y1, x0:x1])
+        parts.append((b + np.array([x0, y0, x0, y0], dtype=np.float32), s, c))
+    boxes = np.concatenate([p[0] for p in parts]).reshape(-1, 4)
+    scores = np.concatenate([p[1] for p in parts])
+    classes = np.concatenate([p[2] for p in parts]).astype(int)
+    if not len(scores):
+        return boxes, scores, classes
+    keep = nms_per_class(boxes, scores, classes, nms_iou)
+    return boxes[keep], scores[keep], classes[keep]
+
+
 class YoloxOnnxDetector:
     def __init__(
         self,
@@ -95,6 +127,8 @@ class YoloxOnnxDetector:
         context_classes: list[str] | None = None,
         nms_iou: float = 0.65,
         tracker: dict | None = None,
+        tiles: tuple[int, int] | None = None,
+        tile_overlap: float = 0.2,
     ):
         import onnxruntime as ort
 
@@ -107,6 +141,7 @@ class YoloxOnnxDetector:
         inp = self.session.get_inputs()[0]
         self.input_name, self.size = inp.name, int(inp.shape[-1])
         self.min_score, self.nms_iou = min_score, nms_iou
+        self.tiles, self.tile_overlap = (tuple(tiles) if tiles else None), tile_overlap
         self.targets = set(target_classes or ["dog"])
         wanted = self.targets | set(context_classes or [])
         unknown = wanted - set(COCO80)
@@ -121,6 +156,9 @@ class YoloxOnnxDetector:
         self.tracker.reset()
 
     def _boxes(self, image_bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        return tiled_boxes(self._boxes_one, image_bgr, self.tiles, self.tile_overlap, self.nms_iou)
+
+    def _boxes_one(self, image_bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         img, r = letterbox(image_bgr, self.size)
         x = np.ascontiguousarray(img.transpose(2, 0, 1))[None].astype(np.float32)  # BGR, 0-255, no mean/std
         out = decode_yolox(self.session.run(None, {self.input_name: x})[0][0], self.size)
@@ -201,6 +239,8 @@ class HailoDetector:
         context_classes: list[str] | None = None,
         tracker: dict | None = None,
         timeout_ms: int = 30000,  # measured on the UGen300: a frame waits for the whole VLM reply, priority does not help
+        tiles: tuple[int, int] | None = None,
+        tile_overlap: float = 0.2,
     ):
         import threading
 
@@ -210,6 +250,7 @@ class HailoDetector:
         from .hailo import shared_vdevice
 
         self.min_score, self.timeout_ms, self.size = min_score, timeout_ms, HAILO_NMS_SIZE
+        self.tiles, self.tile_overlap = (tuple(tiles) if tiles else None), tile_overlap
         self.targets = set(target_classes or ["dog"])
         wanted = self.targets | set(context_classes or [])
         unknown = wanted - set(COCO80)
@@ -242,6 +283,10 @@ class HailoDetector:
             return bindings.output().get_buffer()  # list[80] of (n, 5)
 
     def _boxes(self, image_bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        # tiles are merged with the same NMS IoU the HEF uses inside (0.65, per class)
+        return tiled_boxes(self._boxes_one, image_bgr, self.tiles, self.tile_overlap, 0.65)
+
+    def _boxes_one(self, image_bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         import cv2
 
         img, r = letterbox(image_bgr, self.size)
@@ -266,11 +311,16 @@ def make_detector(cfg: dict, classes: list[str] | None = None) -> DetectorBacken
     targets = classes if classes is not None else cfg["target_classes"]
     context = [] if classes is not None else cfg.get("context_classes", [])
     backend = cfg.get("backend", "yolox")
+    tiles = cfg.get("tiles") or None  # [cols, rows], e.g. [2, 1]; empty or missing = one pass on the whole frame
+    if tiles is not None and (len(tiles) != 2 or min(tiles) < 1):
+        raise ValueError(f"[detector] tiles must be [cols, rows] with both >= 1, got {tiles!r}")
+    overlap = float(cfg.get("tile_overlap", 0.2))
     if backend == "yolox":
         y = cfg["yolox"]
         return YoloxOnnxDetector(str(resolve(y["model"])), y["device"], targets, cfg["min_score"], context,
-                                 y["nms_iou"], y.get("tracker"))
+                                 y["nms_iou"], y.get("tracker"), tiles, overlap)
     if backend == "hailo":
         h = cfg["hailo"]
-        return HailoDetector(str(resolve(h["hef"])), targets, cfg["min_score"], context, h.get("tracker"))
+        return HailoDetector(str(resolve(h["hef"])), targets, cfg["min_score"], context, h.get("tracker"),
+                             tiles=tiles, tile_overlap=overlap)
     raise ValueError(f"unknown detector backend {backend!r} (expected 'yolox' or 'hailo')")
