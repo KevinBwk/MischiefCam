@@ -107,6 +107,11 @@ clips; `scripts/batch_run.py`). "Whole room" is the 0.3 shrink above:
 | clips as generated, single pass | 10 / 34 (29%, 95% CI 17–46%) | 4 / 48 | P50 2.0 s, P95 2.0 s | 58 ms | 2.44 s | 2.5 s |
 | whole room, single pass | 6 / 34 (18%, 95% CI 8–34%) | 2 / 48 | P50 2.1 s, P95 4.5 s | 58 ms | 2.44 s | 2.5 s |
 | whole room, `tiles = [2, 1]` | 12 / 34 (35%, 95% CI 22–52%) | 2 / 48 | P50 2.0 s, P95 3.3 s | 173 ms | 2.45 s | 5.1 s |
+| clips as generated, single pass, `crop = "union"` | 15 / 34 (44%, 95% CI 29–61%) | 7 / 48 | P50 2.0 s, P95 4.5 s | 58 ms | 2.42 s | 2.5 s |
+| whole room, `tiles = [2, 1]`, `crop = "union"` | 18 / 34 (53%, 95% CI 37–69%) | 10 / 48 | P50 2.0 s, P95 2.4 s | 173 ms | 2.42 s | 5.1 s |
+
+The first three rows send the VLM the dog's box (`crop = "animal"`, the default). The last two send the dog's
+box united with the couch zone.
 
 What limits recall:
 
@@ -119,6 +124,13 @@ What limits recall:
 - **Tiling** brings the whole-room run back to the clips-as-generated level (12 vs 10 caught, 2 vs 4 clips
   with a false alert). It costs three times the detector time and doubles the longest pause while a verdict
   runs (5.1 s), because tiles and VLM share the chip.
+- **What the VLM sees.** `scripts/vlm_variants.py` asked the VLM about three frames from each clip with
+  different crops and prompts. The union crop said yes on 54% of chewing frames and 8% of other frames, against
+  43% and 10% for the dog's box alone. A tight crop on where the dog meets the couch said yes more often on both
+  (70% and 17%). Prompts about the mouth or teeth, and four frames in one call, did not help. In the full
+  pipeline the union crop turned 15 of the 23 chewing clips that reached the VLM into alerts (10 of 23 with the
+  dog's box), but also alerted on more licking, sniffing and paw-on-sofa clips (7 and 10 of 48). It is a
+  higher-recall setting, not a free gain, so the default stays `animal`.
 
 The numbers are small (34 chewing clips, wide intervals) and simulated; they rank settings, they do not predict a
 real home.
@@ -129,8 +141,14 @@ detected for about 2.5 s.
 **Classifier probe (preliminary).** A logistic head on CLIP image embeddings of the contact crop, trained
 leave-one-scene-out on 84 of the generated clips with the reviewers' labels (before the human review), separated
 chewing from not chewing with a clip AUC of 0.88 (0.90 within scenes; permutation p = 0.005). Positives from
-rooms unlike the others scored lowest; paw-on-sofa and licking were the hardest negatives. It has not been rerun
-on the reviewed labels and no Stage II classifier is shipped.
+rooms unlike the others scored lowest; paw-on-sofa and licking were the hardest negatives.
+
+Rerun on the reviewed labels with the UGen300's own CLIP HEF (`--embed-model
+hailo/clip_vit_b_16_image_encoder`), split into two halves by room and each half judged by a head trained on the
+other: alerting when either the head or the VLM says chewing caught 10 / 34 with 6 / 48 clips falsely alerted,
+against 10 / 34 and 4 / 48 for the VLM alone on the same clips. Held to a low false-alert rate, the head finds
+only chewing the VLM already finds. With 16 to 18 chewing clips per half it has too little to learn from, so no
+Stage II classifier is shipped.
 
 ## Plan
 
