@@ -49,6 +49,9 @@
   .help { font-size:12px; color:var(--muted); margin:0; padding-left:16px; }
   kbd { font:11px ui-monospace,monospace; border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:0 4px; background:#fafafa; }
   .right { overflow:auto; }
+  .clip.gone { color:var(--muted); text-decoration:line-through; }
+  button.danger { color:var(--pos); border-color:#efc4c4; }
+  #goneBox { font-size:12.5px; background:#fbeaea; border:1px solid #efc4c4; border-radius:8px; padding:8px; margin-top:8px; }
 </style>
 </head>
 <body>
@@ -96,6 +99,8 @@
       <label class="f">來源備註（生成工具、授權、拍攝者）
         <input type="text" id="source"></label>
       <div class="controls"><button class="primary" id="save">儲存 <kbd>S</kbd></button><button id="next">下一支未標註 <kbd>N</kbd></button></div>
+      <div class="controls"><button class="danger" id="unusable">影片無法使用（從資料集移除）</button></div>
+      <div id="goneBox" hidden></div>
       <div id="status"></div>
     </div>
     <div class="card" style="margin-top:12px">
@@ -131,12 +136,12 @@
   const dur = () => (isFinite(vid.duration) ? vid.duration : 0);
 
   function renderList() {
-    const done = clips.filter(c => c.label).length;
-    $('progress').textContent = `已標註 ${done} / ${clips.length} 支`;
+    const done = clips.filter(c => c.label && !c.unusable).length, gone = clips.filter(c => c.unusable).length;
+    $('progress').textContent = `已標註 ${done} / ${clips.length - gone} 支` + (gone ? ` · 已移除 ${gone} 支` : '');
     $('clips').innerHTML = '';
     clips.forEach((c, i) => {
       const el = document.createElement('div');
-      el.className = 'clip' + (i === cur ? ' active' : '');
+      el.className = 'clip' + (i === cur ? ' active' : '') + (c.unusable ? ' gone' : '');
       el.innerHTML = `<span class="dot ${esc(c.label)}"></span><span></span>`;
       el.lastChild.textContent = c.path;
       el.onclick = () => open(i);
@@ -221,7 +226,28 @@
     $('behavior').value = h && h.behavior ? h.behavior : (h && h.label === 'positive' ? 'chewing_furniture' : 'resting');
     $('target').value = h && h.target ? h.target : '';
     $('visibility').value = 'clear';
+    showGone(c);
     renderList(); renderSegs(); status('');
+  }
+
+  function showGone(c) {
+    const box = $('goneBox');
+    box.hidden = !c.unusable;
+    if (c.unusable) box.textContent = `這支影片已標為無法使用並從資料集移除（原因：${c.unusable}）。`;
+    ['save', 'applyAi', 'unusable', 'addSeg', 'whole'].forEach(id => { $(id).disabled = !!c.unusable; });
+  }
+
+  async function markUnusable() {
+    if (cur < 0 || clips[cur].unusable) return;
+    const reason = window.prompt('這支影片無法使用的原因（例如：畫面破碎、狗變形、鏡頭晃動）：', '');
+    if (reason === null) return;
+    const res = await fetch(`/api/clips/${clips[cur].index}/unusable`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason }) });
+    const data = await res.json();
+    if (!res.ok) { status(data.error || '移除失敗', 'err'); return; }
+    Object.assign(clips[cur], { unusable: data.unusable, label: null, segments: [] });
+    segs = []; dirty = false;
+    showGone(clips[cur]); renderList(); renderSegs(); renderTimeline();
+    status(data.removed_from_manifest ? '已從資料集移除（影片和紀錄搬到 removed 資料夾，可還原）' : '已標為無法使用', 'ok');
   }
 
   function addSegment(whole = false) {
@@ -248,8 +274,9 @@
   }
 
   function nextUnlabeled() {
-    const n = clips.findIndex((c, i) => i > cur && !c.label);
-    const k = n >= 0 ? n : clips.findIndex(c => !c.label);
+    const todo = c => !c.label && !c.unusable;
+    const n = clips.findIndex((c, i) => i > cur && todo(c));
+    const k = n >= 0 ? n : clips.findIndex(todo);
     if (k >= 0) open(k); else status('全部影片都標完了 🎉', 'ok');
   }
 
@@ -266,6 +293,7 @@
   $('save').onclick = save;
   $('applyAi').onclick = applyAi;
   $('next').onclick = nextUnlabeled;
+  $('unusable').onclick = markUnusable;
   document.querySelectorAll('.labelbtns [data-label]').forEach(b => b.onclick = () => choose(b.dataset.label));
   ['simulated', 'damage', 'source'].forEach(id => $(id).addEventListener('input', () => { dirty = true; }));
 
@@ -291,7 +319,8 @@
     $('meta').textContent = `共 ${clips.length} 支 · 儲存到 ${data.labels_path}`;
     $('behavior').innerHTML = data.behaviors.map(b => `<option value="${esc(b)}">${esc(BEH_ZH[b] || b)}</option>`).join('');
     renderList();
-    if (clips.length) open(clips.findIndex(c => !c.label) >= 0 ? clips.findIndex(c => !c.label) : 0);
+    const first = clips.findIndex(c => !c.label && !c.unusable);
+    if (clips.length) open(first >= 0 ? first : 0);
   })();
 })();
 </script>

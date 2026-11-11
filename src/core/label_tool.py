@@ -13,6 +13,7 @@ import argparse
 import json
 import re
 import webbrowser
+from datetime import datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -53,12 +54,18 @@ def guess_hint(name: str, hints: dict[str, dict]) -> dict | None:
 
 
 class LabelState:
-    def __init__(self, folder: Path, labels_path: Path, prompts_path: Path | None, suggest_path: Path | None = None):
+    def __init__(self, folder: Path, labels_path: Path, prompts_path: Path | None, suggest_path: Path | None = None,
+                 manifest_path: Path | None = None, removed_dir: Path | None = None, key_path: Path | None = None):
         self.folder = folder
         self.labels_path = labels_path
         self.clips = find_clips(folder)
         self.hints = load_hints(prompts_path)
         self.data = L.load(labels_path)
+        self.data.setdefault("unusable", {})
+        # "unusable" also takes the clip out of this dataset manifest (if given); --key maps the shown (anonymised)
+        # file name to the manifest's "file" path, and is never sent to the page
+        self.manifest_path, self.removed_dir = manifest_path, removed_dir
+        self.key = json.loads(key_path.read_text(encoding="utf-8")) if key_path else {}
         # AI pre-labels shown only when --suggest is given (keep test sets blind by not passing it)
         self.suggestions = L.load(suggest_path)["clips"] if suggest_path else {}
 
@@ -70,18 +77,42 @@ class LabelState:
         for i, p in enumerate(self.clips):
             rel = self.rel(p)
             entry = self.data["clips"].get(rel) or self.data["clips"].get(p.name)  # legacy: keyed by file name
+            sug = self.suggestions.get(rel) or self.suggestions.get(p.name) or {}
+            # an unlabelled clip takes its form defaults (simulated, damage) from the pre-label file, if it has them
             out.append({
                 "index": i, "path": rel,
                 "label": L.clip_label(entry) if entry else None,
                 "segments": entry["segments"] if entry else [],
-                "simulated": entry.get("simulated") if entry else None,
+                "simulated": entry.get("simulated") if entry else sug.get("simulated"),
                 "source_note": entry.get("source_note", "") if entry else "",
-                "damage_confirmed": entry.get("damage_confirmed", "unknown") if entry else "unknown",
+                "damage_confirmed": (entry.get("damage_confirmed", "unknown") if entry
+                                     else sug.get("damage_confirmed", "unknown")),
                 "hint": guess_hint(p.name, self.hints),
-                "suggestion": (self.suggestions.get(rel) or self.suggestions.get(p.name) or {}).get("segments"),
+                "suggestion": sug.get("segments"),
                 "ai_assisted": entry.get("ai_assisted", False) if entry else False,
+                "unusable": (self.data["unusable"].get(rel) or {}).get("reason"),
             })
         return out
+
+    def mark_unusable(self, index: int, reason: str) -> dict:
+        """Record the clip as unusable, drop its label and, with a manifest, move it out of the dataset."""
+        from .dataset_prune import remove_clip
+
+        rel = self.rel(self.clips[index])
+        reason = reason.strip() or "unusable"
+        record = {"reason": reason, "at": datetime.now().isoformat(timespec="seconds")}
+        if self.manifest_path:
+            source = self.key.get(rel) or self.key.get(self.clips[index].name) or rel
+            try:
+                remove_clip(self.manifest_path, self.removed_dir or self.manifest_path.parent.with_name(
+                    self.manifest_path.parent.name + "_removed"), source, reason)
+                record["removed_from_manifest"] = True
+            except KeyError:
+                record["removed_from_manifest"] = False  # already gone (marked twice) or not in this manifest
+        self.data["clips"].pop(rel, None)
+        self.data["unusable"][rel] = record
+        L.save(self.labels_path, self.data)
+        return record
 
     def save_clip(self, index: int, entry: dict) -> dict:
         rel = self.rel(self.clips[index])
@@ -165,7 +196,7 @@ def make_handler(state: LabelState, page: str):
         def do_POST(self):
             if rejected(self, post=True):
                 return
-            m = re.fullmatch(r"/api/clips/(\d+)", self.path.split("?", 1)[0])
+            m = re.fullmatch(r"/api/clips/(\d+)(/unusable)?", self.path.split("?", 1)[0])
             if not m:
                 return self._send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
             try:
@@ -173,6 +204,10 @@ def make_handler(state: LabelState, page: str):
                 index = int(m.group(1))
                 if not 0 <= index < len(state.clips):
                     raise ValueError("no such clip")
+                if m.group(2):
+                    record = state.mark_unusable(index, str(payload.get("reason", "")))
+                    return self._json(HTTPStatus.OK, {"unusable": record["reason"],
+                                                      "removed_from_manifest": record.get("removed_from_manifest")})
                 clean = state.save_clip(index, payload)
                 self._json(HTTPStatus.OK, {"saved": True, "label": L.clip_label(clean) if clean["segments"] else None,
                                            "segments": clean["segments"]})
@@ -194,11 +229,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--labels", required=True)
     ap.add_argument("--prompts", help="prompt JSON whose expected labels are shown as hints (optional)")
     ap.add_argument("--suggest", help="AI pre-label JSON to offer as suggestions (omit for blind labeling)")
+    ap.add_argument("--manifest", help="dataset manifest: clips marked unusable are moved out of it (optional)")
+    ap.add_argument("--removed-dir", help="where removed clips and their entries go (default: <dataset>_removed)")
+    ap.add_argument("--key", help="JSON mapping shown file names to manifest paths (for anonymised copies)")
     ap.add_argument("--port", type=int, default=8766)
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args(argv)
-    state = LabelState(resolve(args.folder), resolve(args.labels), resolve(args.prompts) if args.prompts else None,
-                       resolve(args.suggest) if args.suggest else None)
+    opt = lambda v: resolve(v) if v else None  # noqa: E731
+    state = LabelState(resolve(args.folder), resolve(args.labels), opt(args.prompts), opt(args.suggest),
+                       opt(args.manifest), opt(args.removed_dir), opt(args.key))
     server, port = bind_free_port(lambda p: make_server(state, p), args.port)
     url = f"http://127.0.0.1:{port}/"
     mode = f"AI suggestions from {args.suggest}" if args.suggest else "blind (no AI suggestions)"
