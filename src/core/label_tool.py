@@ -56,7 +56,7 @@ def guess_hint(name: str, hints: dict[str, dict]) -> dict | None:
 class LabelState:
     def __init__(self, folder: Path, labels_path: Path, prompts_path: Path | None, suggest_path: Path | None = None,
                  manifest_path: Path | None = None, removed_dir: Path | None = None, key_path: Path | None = None,
-                 only_suggested: bool = False):
+                 only_suggested: bool = False, match: str | None = None):
         self.folder = folder
         self.labels_path = labels_path
         self.clips = find_clips(folder)
@@ -71,6 +71,9 @@ class LabelState:
         self.suggestions = L.load(suggest_path)["clips"] if suggest_path else {}
         if only_suggested:  # review only the pre-labelled clips; the rest stay off the page
             self.clips = [c for c in self.clips if self.rel(c) in self.suggestions or c.name in self.suggestions]
+        if match:  # e.g. "licklong|snifflong": review one slice of a large set
+            pat = re.compile(match)
+            self.clips = [c for c in self.clips if pat.search(self.rel(c))]
 
     def rel(self, p: Path) -> str:
         return p.relative_to(self.folder).as_posix()
@@ -237,12 +240,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--key", help="JSON mapping shown file names to manifest paths (for anonymised copies)")
     ap.add_argument("--port", type=int, default=8766)
     ap.add_argument("--only-suggested", action="store_true", help="list only clips that have a --suggest pre-label")
+    ap.add_argument("--match", help="list only clips whose path matches this regex (e.g. 'licklong|snifflong')")
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args(argv)
     opt = lambda v: resolve(v) if v else None  # noqa: E731
     state = LabelState(resolve(args.folder), resolve(args.labels), opt(args.prompts), opt(args.suggest),
                        opt(args.manifest), opt(args.removed_dir), opt(args.key),
-                       only_suggested=args.only_suggested)
+                       only_suggested=args.only_suggested, match=args.match)
     server, port = bind_free_port(lambda p: make_server(state, p), args.port)
     url = f"http://127.0.0.1:{port}/"
     mode = f"AI suggestions from {args.suggest}" if args.suggest else "blind (no AI suggestions)"
