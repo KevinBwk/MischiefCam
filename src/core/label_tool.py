@@ -55,7 +55,8 @@ def guess_hint(name: str, hints: dict[str, dict]) -> dict | None:
 
 class LabelState:
     def __init__(self, folder: Path, labels_path: Path, prompts_path: Path | None, suggest_path: Path | None = None,
-                 manifest_path: Path | None = None, removed_dir: Path | None = None, key_path: Path | None = None):
+                 manifest_path: Path | None = None, removed_dir: Path | None = None, key_path: Path | None = None,
+                 only_suggested: bool = False):
         self.folder = folder
         self.labels_path = labels_path
         self.clips = find_clips(folder)
@@ -68,6 +69,8 @@ class LabelState:
         self.key = json.loads(key_path.read_text(encoding="utf-8")) if key_path else {}
         # AI pre-labels shown only when --suggest is given (keep test sets blind by not passing it)
         self.suggestions = L.load(suggest_path)["clips"] if suggest_path else {}
+        if only_suggested:  # review only the pre-labelled clips; the rest stay off the page
+            self.clips = [c for c in self.clips if self.rel(c) in self.suggestions or c.name in self.suggestions]
 
     def rel(self, p: Path) -> str:
         return p.relative_to(self.folder).as_posix()
@@ -233,11 +236,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--removed-dir", help="where removed clips and their entries go (default: <dataset>_removed)")
     ap.add_argument("--key", help="JSON mapping shown file names to manifest paths (for anonymised copies)")
     ap.add_argument("--port", type=int, default=8766)
+    ap.add_argument("--only-suggested", action="store_true", help="list only clips that have a --suggest pre-label")
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args(argv)
     opt = lambda v: resolve(v) if v else None  # noqa: E731
     state = LabelState(resolve(args.folder), resolve(args.labels), opt(args.prompts), opt(args.suggest),
-                       opt(args.manifest), opt(args.removed_dir), opt(args.key))
+                       opt(args.manifest), opt(args.removed_dir), opt(args.key),
+                       only_suggested=args.only_suggested)
     server, port = bind_free_port(lambda p: make_server(state, p), args.port)
     url = f"http://127.0.0.1:{port}/"
     mode = f"AI suggestions from {args.suggest}" if args.suggest else "blind (no AI suggestions)"
