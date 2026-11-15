@@ -20,7 +20,7 @@ sniffing or chewing its own toy, and only then raises an alert with a snapshot a
 assessment (on screen today; phone push planned). Inference runs entirely on the local
 device (no cloud inference, no subscription); only the alert itself is meant to leave the device.
 
-## Status (Stage II, 2026-11-11)
+## Status (Stage II, 2026-11-16)
 
 | Item | Status |
 |---|---|
@@ -29,10 +29,11 @@ device (no cloud inference, no subscription); only the alert itself is meant to 
 | Hailo-10H backends (detector, VLM, optional CLIP) on one shared NPU device | run on a real UGen300 (first run 2026-11-06); the quantised VLM uses a yes / no prompt ([details](docs/STAGE2_PORT.md#the-quantised-vlm-needs-a-yes--no-prompt)) |
 | Detector tiling for a whole-room camera (`[detector] tiles`) | implemented; off by default, `[2, 1]` fits the UGen300 at 5 fps ([results](docs/STAGE2_PORT.md#evaluation-on-simulated-clips)) |
 | Windows host (detector on CPU, VLM on an NVIDIA GPU for development) | runs; verdicts checked on a handful of photos only |
-| Optional CLIP classifier (`probe`, `either`) | code kept; no Stage II classifier trained yet |
+| Optional CLIP classifier (`probe`, `either`) | code kept; trained and tested on Stage II data (with 205 long generated clips as capped, training-only data via `mcam-train --extra`), but it adds no chewing the VLM misses, so none ships ([details](docs/STAGE2_PORT.md#evaluation-on-simulated-clips)) |
 | Latency instrumentation (raw per-stage timings, P50 / P95) | implemented |
 | Evaluation set: 82 Wan clips (34 chewing, 48 not), AI pre-labels reviewed by a person | done 2026-11-11; simulated only, no real footage ([details](docs/STAGE2_PORT.md#evaluation-on-simulated-clips)) |
-| Full pipeline on the UGen300 over that set (precision, recall, alert delay, per scene) | first run 2026-11-11 ([results](docs/STAGE2_PORT.md#evaluation-on-simulated-clips)) |
+| Full pipeline on the UGen300 over that set (precision, recall, alert delay, per scene) | first run 2026-11-11; rerun 2026-11-16 on 205 long generated clips: 51 / 183 chewing clips caught, 3 / 22 non-chewing clips falsely alerted, alert P50 1.75 s after chewing starts ([results](docs/STAGE2_PORT.md#evaluation-on-simulated-clips)) |
+| Continuous demo stream (106 s, stitched from generated clips) | runs on the UGen300: first chewing bout alerts, second is missed, no false alerts ([details](docs/STAGE2_PORT.md#evaluation-on-simulated-clips)) |
 
 On the Mac (M4 Pro, 2026-11-03, four real clips): detector P50 ≈ 26–29 ms per frame (YOLOX-L on
 CoreML), VLM verdict P50 ≈ 375 ms. These are development checks, not evaluation results.

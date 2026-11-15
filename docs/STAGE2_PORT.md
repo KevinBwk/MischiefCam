@@ -180,6 +180,42 @@ about a third in the room-split curve but do not raise AUC. In `mcam-train`'s ow
 falsely alerted). Twenty-two more negatives from 4 rooms did not move AUC either. More clips from the same
 generator look like diminishing returns; the decision above (no Stage II classifier) stands.
 
+**Full pipeline on the long clips (2026-11-16).** The same 205 long clips, run through the whole pipeline on the
+UGen300 (clips as generated, single pass, `crop = "animal"`; `outputs/long205_ugen300/`). Labels: 65 clips
+checked by a person, the other 140 are the reviewers' agreed AI spans. The head was not used here, so these clips
+are a fair test of the VLM path:
+
+| | chewing clips caught | clips with a false alert | chewing → alert (media time) |
+|---|---|---|---|
+| all 205 | 51 / 183 (28%, 95% CI 22–35%) | 3 / 22 (2 licking, 1 sniffing; all in `sofaQ`) | P50 1.75 s, P95 7.5 s |
+| `sofaQ` | 29 / 63 | 3 / 11 | |
+| `sofaP` | 9 / 37 | 0 / 1 | |
+| `sofaAA` | 2 / 40 | 0 / 5 | |
+| `sofaY` | 1 / 23 | 0 / 5 | |
+| 6 small rooms | 10 / 20 | – | |
+
+Of the 54 alerts, 51 were on chewing (precision 94%, 95% CI 85–98%). Recall is about the same as on the 82
+short clips (29%), even though most long clips last long enough for a verdict, so the VLM, not clip length, is
+the main limit. It also varies a lot by room (46% in `sofaQ`, 4% in `sofaY`).
+
+**Continuous stream (demo, simulated and stitched).** To see the cooldown and the quiet time between bouts, 23
+`sofaQ` clips were joined into one 106 s video (`data/stage2_demo/`, git-ignored; the list of parts is in
+`sofaQ_demo_stream.sources.json`). In order: 21 s of sitting, sniffing and licking, then a 10 s chewing clip,
+then 61 s of the same kinds of non-chewing clips (some repeated), then a second 10 s chewing clip, then 5 s of
+sitting. The cuts are visible. The chewing clips and the negatives were picked among the ones the VLM got right
+when each clip was run alone (above); the clips that caused false alerts were left out. Three runs on the UGen300:
+
+| Run | 2nd chewing clip | 1st bout | 2nd bout | false alerts |
+|---|---|---|---|---|
+| 1 | `chewlong_34` (right after a licking clip) | alert 3.7 s after chewing starts | missed (2 verdicts "no") | 0 |
+| 2 | `chewlong_34` (licking clip moved earlier) | same | missed (3 verdicts "no") | 0 |
+| 3 | `chewlong_31` | same | missed (2 verdicts "no") | 0 |
+
+The second clip alerted when run alone and was missed every time inside the stream, although the crop the VLM saw
+was almost the same picture. The yes / no verdict of the quantised VLM is fragile: a small change in the input
+(here most likely the re-encode) can flip it. The negatives were chosen because they did not alert, so this stream shows how an alert looks
+and that the cooldown and quiet stretches work; it does not measure false alerts per hour.
+
 ## Plan
 
 1. **Bring-up** (Windows host + UGen300): install HailoRT 5.3.2 from the
@@ -194,7 +230,7 @@ generator look like diminishing returns; the decision above (no Stage II classif
 4. **Tune** detector thresholds, zone settings and the VLM prompt on the generated rooms, scored leave-one-room-out.
 5. **Measure on device** with `scripts/batch_run.py` and `scripts/latency_report.py`: per-stage
    P50 / P95, chewing-to-alert delay, precision and recall with Wilson intervals, false alerts, per scene
-   (first full run done 2026-11-11). Report every result as simulated.
+   (first full run done 2026-11-11; long clips and a stitched stream 2026-11-16). Report every result as simulated.
 
 ## Licensing and training data
 
