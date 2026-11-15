@@ -219,6 +219,34 @@ def scene_group(clip_id: str) -> str:
     return f"{head}/{m.group(1).lower()}" if m else clip_id
 
 
+def room_of(clip_id: str) -> str:
+    """Room a clip was filmed (or generated) in: its folder ("sofaQ/sofaQ_chewlong_01.mp4" -> "sofaQ"), or for a
+    flat file the part of its name before the first "_" ("sofaQ_chew_01.mp4" -> "sofaQ")."""
+    parts = clip_id.replace("\\", "/").split("/")
+    return parts[-2] if len(parts) >= 2 else parts[-1].split("_")[0]
+
+
+def cap_extra(extra: list[ClipFrames], max_pos: int, rng) -> tuple[np.ndarray, np.ndarray]:
+    """Frames of training-only extra clips (e.g. long generated clips), with their positive frames randomly
+    subsampled to at most max_pos so they cannot outweigh the main set. All their negative frames are kept."""
+    if not extra:
+        return np.zeros((0, 0), np.float32), np.zeros(0, int)
+    X = np.vstack([c.X for c in extra])
+    y = np.concatenate([c.frame_labels for c in extra])
+    pos, neg = np.flatnonzero(y == 1), np.flatnonzero(y == 0)
+    if len(pos) > max_pos:
+        pos = np.sort(rng.choice(pos, max_pos, replace=False))
+    keep = np.concatenate([pos, neg])
+    return X[keep], y[keep]
+
+
+def _with_extra(X: np.ndarray, y: np.ndarray, extra: list[ClipFrames], cap: bool, rng):
+    if not extra:
+        return X, y
+    Xe, ye = cap_extra(extra, int(y.sum()) if cap else 10**9, rng)
+    return np.vstack([X, Xe]), np.concatenate([y, ye])
+
+
 def _split(groups: dict[str, list[str]], group_label: dict[str, int], k: int, order) -> list[set[str]]:
     pos = order([g for g in groups if group_label[g] == 1])
     neg = order([g for g in groups if group_label[g] == 0])
@@ -412,7 +440,16 @@ def build_dataset(
 
 # --------------------------------------------------------------------------- training + evaluation
 def train_and_evaluate(clips: list[ClipFrames], folds: int = 5, max_fp_rate: float = 0.02,
-                       k: int = 2, m: int = 4) -> dict:
+                       k: int = 2, m: int = 4, extra: list[ClipFrames] | None = None,
+                       cap: bool = True, seed: int = 0) -> dict:
+    """Grouped cross-validation on `clips`, then a final probe on all of them.
+
+    `extra` clips (e.g. long generated clips) are training-only: they never enter a test fold or the threshold,
+    a fold drops the extra clips from any room it tests on, and with `cap` their positive frames are subsampled
+    to at most the main set's positive frames. Without the cap, plentiful extra positives push the threshold up
+    until real chewing no longer alerts (2026-11-16 learning curve: 3 of 34 alerts uncapped, 13-16 capped)."""
+    extra = extra or []
+    rng = np.random.default_rng(seed)
     n_pos = sum(c.label == 1 for c in clips)
     n_neg = sum(c.label == 0 for c in clips)
     if n_pos == 0 or n_neg == 0:
@@ -421,6 +458,11 @@ def train_and_evaluate(clips: list[ClipFrames], folds: int = 5, max_fp_rate: flo
     y = np.concatenate([c.frame_labels for c in clips])
 
     report: dict = {"clips": {"positive": n_pos, "negative": n_neg}, "frames": {"positive": int(y.sum()), "negative": int((1 - y).sum())}}
+    if extra:
+        ye = np.concatenate([c.frame_labels for c in extra])
+        report["extra"] = {"clips": len(extra), "frames": {"positive": int(ye.sum()), "negative": int((1 - ye).sum())},
+                           "positive_cap": "main-set positive frames" if cap else None, "seed": seed,
+                           "rule": "training only; excluded from folds that test the same room; never sets the threshold"}
     evaluable = min(n_pos, n_neg) >= 2
     if evaluable:
         ids = [c.clip for c in clips]
@@ -432,7 +474,9 @@ def train_and_evaluate(clips: list[ClipFrames], folds: int = 5, max_fp_rate: flo
             ytr = np.concatenate([c.frame_labels for c in tr])
             if ytr.min() == ytr.max():
                 continue
-            probe = LogisticProbe.fit(np.vstack([c.X for c in tr]), ytr)
+            test_rooms = {room_of(c.clip) for c in te}
+            ex = [c for c in extra if room_of(c.clip) not in test_rooms]
+            probe = LogisticProbe.fit(*_with_extra(np.vstack([c.X for c in tr]), ytr, ex, cap, rng))
             for c in te:
                 oof[c.clip] = probe.proba(c.X)
         all_p = np.concatenate([oof[c.clip] for c in clips if c.clip in oof])
@@ -464,7 +508,7 @@ def train_and_evaluate(clips: list[ClipFrames], folds: int = 5, max_fp_rate: flo
         report["cross_validation"] = None
         report["warning"] = "Fewer than 2 clips in a class: trained without evaluation. Do not report any accuracy."
 
-    final = LogisticProbe.fit(X, y)
+    final = LogisticProbe.fit(*_with_extra(X, y, extra, cap, rng))
     report["threshold"] = thr
     report["probe"] = final
     return report

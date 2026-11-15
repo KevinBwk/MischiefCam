@@ -9,8 +9,8 @@ import pytest
 
 from core import labels as L
 from core.label_tool import LabelState, make_server
-from core.probe import (ClipFrames, LogisticProbe, ProbeBackend, build_dataset, clip_alert, group_folds,
-                        pick_threshold, save_classifier, train_and_evaluate)
+from core.probe import (ClipFrames, LogisticProbe, ProbeBackend, build_dataset, cap_extra, clip_alert, group_folds,
+                        pick_threshold, room_of, save_classifier, train_and_evaluate)
 from core.types import VLMRequest
 
 
@@ -136,6 +136,39 @@ def test_train_and_evaluate_reports_grouped_cv(tmp_path):
     assert cv["clip_level"]["TP"] >= 5 and cv["clip_level"]["FP"] <= 1
     data = save_classifier(tmp_path / "clf.json", report, "fake", 2.0, "animal", 0.15, 336, 2, 4)
     assert len(data["weights"]) == 16
+
+
+def test_room_of():
+    assert room_of("sofaQ/sofaQ_chewlong_01.mp4") == "sofaQ"
+    assert room_of("data/stage2_halfA/sofaQ/x.mp4") == "sofaQ"
+    assert room_of("sofaQ_chew_01.mp4") == "sofaQ"
+
+
+def _extra_clips(room, n, frames=8, d=16, lab=1, marker=7.0):
+    X = np.full((frames, d), marker, np.float32)
+    return [ClipFrames(f"{room}/{room}_long_{i}.mp4", lab, np.arange(frames) * 0.5, np.full(frames, lab), X)
+            for i in range(n)]
+
+
+def test_cap_extra_limits_positive_frames_and_keeps_negatives():
+    extra = _extra_clips("sofaQ", 5) + _extra_clips("sofaQ", 1, lab=0)
+    X, y = cap_extra(extra, 10, np.random.default_rng(0))
+    assert int(y.sum()) == 10 and int((y == 0).sum()) == 8 and len(X) == 18
+
+
+def test_extra_clips_train_only_and_skip_folds_testing_their_room(monkeypatch):
+    main = [ClipFrames(f"sofaQ_{c.clip}.mp4", c.label, c.times, c.frame_labels, c.X) for c in _synthetic_clips()]
+    extra = _extra_clips("sofaQ", 3)
+    fits = []
+    real_fit = LogisticProbe.fit
+    monkeypatch.setattr(LogisticProbe, "fit", staticmethod(lambda X, y, **kw: fits.append(X) or real_fit(X, y, **kw)))
+    report = train_and_evaluate(main, folds=3, extra=extra)
+    marked = [bool((X == 7.0).all(axis=1).any()) for X in fits]
+    assert marked[-1] and not any(marked[:-1])  # every fold tests room sofaQ, so only the final probe sees them
+    assert all(not r["clip"].startswith("sofaQ/") for r in report["cross_validation"]["per_clip"])
+    main_pos = sum(int(c.frame_labels.sum()) for c in main)
+    assert int((fits[-1] == 7.0).all(axis=1).sum()) == min(24, main_pos)
+    assert report["extra"]["clips"] == 3 and report["extra"]["frames"]["positive"] == 24
 
 
 def test_too_little_data_trains_without_claiming_accuracy():

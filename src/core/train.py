@@ -1,6 +1,7 @@
 """Train and evaluate the chewing classifier from labeled clips.
 
     uv run mcam-train --folder data/raw --labels data/labels.json --out models/classifier.json
+    uv run mcam-train --set A:A.json --set B:B.json --extra data/stage2:data/stage2_long_prelabels.json
 
 Prints a grouped-by-clip cross-validation report and writes the classifier JSON
 (weights, threshold, embedding model, crop settings, and the report itself).
@@ -22,6 +23,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--labels", help="labels JSON for --folder")
     ap.add_argument("--set", action="append", metavar="FOLDER:LABELS",
                     help="train on several folders (repeatable); overrides --folder/--labels")
+    ap.add_argument("--extra", action="append", metavar="FOLDER:LABELS", default=[],
+                    help="training-only clips (e.g. long generated clips; repeatable): never tested on, never set "
+                         "the threshold, left out of folds that test the same room")
+    ap.add_argument("--no-cap-extra", action="store_true",
+                    help="use every --extra positive frame (default caps them at the main set's positive frames)")
     ap.add_argument("--out", default="models/classifier.json")
     ap.add_argument("--embed-model", default=DEFAULT_EMBED_MODEL,
                     help="hailo-zoo/clip_vit_b_16 (ONNX, default) or a Hugging Face CLIP/SigLIP id (needs --extra hf)")
@@ -48,20 +54,25 @@ def main(argv: list[str] | None = None) -> int:
     backend = det_cfg.get("backend", "yolox")
     cache_key = f"{args.crop}-{SAMPLER_VERSION}-{backend}"
     embedder = make_embedder(args.embed_model)
-    clips = []
-    for folder, lab in pairs:
+    sampler = make_sampler(detector, crop=args.crop)
+
+    def load(folder, lab, prefix):
         labels = L.load(resolve(lab))
         print(f"labels: {len(labels['clips'])} clips in {resolve(lab)}")
-        got = build_dataset(resolve(folder), labels, embedder, make_sampler(detector, crop=args.crop), args.fps,
+        got = build_dataset(resolve(folder), labels, embedder, sampler, args.fps,
                             resolve("outputs/cache/embeddings"), crop=cache_key)
         for c in got:
-            c.clip = f"{folder}/{c.clip}" if len(pairs) > 1 else c.clip
-        clips += got
-    report = train_and_evaluate(clips, args.folds, args.max_fp_rate, args.k, args.m)
+            c.clip = f"{folder}/{c.clip}" if prefix else c.clip
+        return got
+
+    clips = [c for folder, lab in pairs for c in load(folder, lab, len(pairs) > 1)]
+    extra = [c for s in args.extra for c in load(*s.split(":", 1), True)]
+    report = train_and_evaluate(clips, args.folds, args.max_fp_rate, args.k, args.m,
+                                extra=extra, cap=not args.no_cap_extra)
     data = save_classifier(resolve(args.out), report, args.embed_model, args.fps, args.crop, 0.15, 336, args.k, args.m)
 
     tr = data["training"]
-    print(json.dumps({k: tr[k] for k in ("clips", "frames")}, ensure_ascii=False))
+    print(json.dumps({k: tr[k] for k in ("clips", "frames", "extra") if k in tr}, ensure_ascii=False))
     cv = tr.get("cross_validation")
     if cv:
         print(f"cross-validation ({cv['method']}): threshold={cv['threshold']}  frame recall={cv['frame_level']['recall']}"

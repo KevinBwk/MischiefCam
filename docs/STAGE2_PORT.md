@@ -150,6 +150,36 @@ against 10 / 34 and 4 / 48 for the VLM alone on the same clips. Held to a low fa
 only chewing the VLM already finds. With 16 to 18 chewing clips per half it has too little to learn from, so no
 Stage II classifier is shipped.
 
+**Long generated clips for the head (2026-11-16).** To give the head more to learn from, 205 longer Wan 2.2 clips
+were added as training-only data (`data/stage2_long_prelabels.json`, git-ignored; never used as test clips):
+
+- 183 chewing clips of up to 10 s in the 82-clip rooms, plus 22 hard negatives of 2 to 4 s (the dog licking or
+  sniffing the armrest, never biting) in 4 of those rooms. Clips are cut where the camera drifts more than 15 px
+  or the dog climbs onto the sofa.
+- Each clip was accepted by both reviewers, and spans are kept only where they agree; a disagreement drops the
+  clip. Generated negatives drifted within 1 s in most rooms and only 4 rooms gave usable ones.
+- The person reviewing the labels checked all 22 negatives (no changes) and a random 25 of the 165 not yet
+  reviewed chewing clips (`data/stage2_long_spotcheck.txt`). No AI chewing span was wrong; the AI left the first
+  0.25 to 0.75 s and short pauses as uncertain where the person marked the whole clip as chewing (17% of the time).
+
+Learning curve, room halves as above, adding 0 to 100% of the training half's long clips (`learning_curve.py`
+and `learning_curve_cap.py`, 5 random draws per fraction):
+
+| long clips added | clip AUC | chewing clips caught | clips with a false alert |
+|---|---|---|---|
+| none | 0.77 | 16 / 34 | 9 / 48 |
+| all, every frame | 0.72 | 3 / 34 | 1 / 48 |
+| all, chewing frames capped | 0.76 | 13 / 34 | 5 / 48 |
+
+Used as they are, the long chewing frames outnumber the short ones about 7 to 1 and push the threshold up until
+real chewing no longer alerts. So `mcam-train --extra FOLDER:LABELS` treats extra clips as training-only: they
+never set the threshold, a fold leaves out the extra clips from any room it tests, and their chewing frames are
+capped at the main set's (`--no-cap-extra` turns the cap off). With the cap, the long clips cut false alerts by
+about a third in the room-split curve but do not raise AUC. In `mcam-train`'s own 5-fold cross-validation on the
+82 clips they made no difference (13, 12 and 11 of 34 caught with none, capped and uncapped; 3, 3 and 4 of 48
+falsely alerted). Twenty-two more negatives from 4 rooms did not move AUC either. More clips from the same
+generator look like diminishing returns; the decision above (no Stage II classifier) stands.
+
 ## Plan
 
 1. **Bring-up** (Windows host + UGen300): install HailoRT 5.3.2 from the
@@ -186,6 +216,7 @@ Stage II classifier is shipped.
   Lightning 4-step LoRAs (all Apache-2.0). The rehosted weights were not byte-compared with the
   originals because they are converted files. Each clip is accepted by two reviewers, its
   labels are AI pre-labels checked by a person, and its model, prompt, seed and hash are in
-  `data/stage2/manifest.json`. Clips are 2 to 5 seconds long. Clips from models whose licence restricts
+  `data/stage2/manifest.json`. Evaluation clips are 2 to 5 seconds long; the training-only long clips run up to
+  10 seconds. Clips from models whose licence restricts
   the use of outputs (MiniMax H3) are not used. Results are reported as simulated and counted separately
   from any real footage, which needs the owners' consent.
