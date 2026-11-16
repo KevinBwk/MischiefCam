@@ -1,0 +1,18 @@
+# UGen300, high-recall setting (2026-11-16): ask the VLM again 1 s after each "no", show it the dog's box united
+# with the couch zone, and alert only after two "yes" in a row. On held-out generated rooms it caught about twice as
+# many chewing clips as config/ugen300.toml, with about twice as many false alerts (most of them licking or
+# sniffing in one room). Not the default; see docs/STAGE2_PORT.md. Pass with --config config/ugen300_sensitive.toml.
+
+[detector]
+backend = "hailo"
+
+[vlm]
+backend = "hailo"
+runtime = "hailo"
+prompt_style = "yes_no"
+max_new_tokens = 3
+crop = "union"
+
+[state]
+reobserve_s = 1.0
+vlm_confirmations = 2

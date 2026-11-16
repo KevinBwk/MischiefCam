@@ -216,6 +216,39 @@ was almost the same picture. The yes / no verdict of the quantised VLM is fragil
 (here most likely the re-encode) can flip it. The negatives were chosen because they did not alert, so this stream shows how an alert looks
 and that the cooldown and quiet stretches work; it does not measure false alerts per hour.
 
+**Asking the VLM more often (2026-11-16).** Because the verdict flips on near-identical input, more looks per
+episode should catch more. Rooms were split once, before tuning: development = the `stage2_halfA` rooms (35 short
+clips plus the 97 long clips from `sofaAA`, `sofaJ`, `sofaL`, `sofaP`, `sofaT`), held out = the `stage2_halfB`
+rooms (47 short clips plus 108 long clips from `sofaQ`, `sofaS`, `sofaU`, `sofaW`, `sofaY`). Six settings were
+compared on the development rooms only (UGen300, clips as generated):
+
+| Setting | long chewing caught | short chewing caught | clips with a false alert (of 25) | chewing → alert P50 |
+|---|---|---|---|---|
+| `config/ugen300.toml` (ask again after 6 s, dog's box) | 20 / 91 | 6 / 16 | 2 | 2.0 s |
+| ask again after 3 s | 23 / 91 | 7 / 16 | 3 | 1.75–2.0 s |
+| ask again after 1 s | 41 / 91 | 7 / 16 | 4 | 2.0–2.75 s |
+| 1 s, two "yes" in a row | 15 / 91 | 3 / 16 | 1 | 3.0–3.75 s |
+| 1 s, union crop | 82 / 91 | 10 / 16 | 8 | 2.0 s |
+| 1 s, union crop, two "yes" in a row | 61 / 91 | 7 / 16 | 2 | 3.0 s |
+
+Asking every second keeps the VLM busy all the time; the longest detector pause stays at 2.5 s. The last row was
+picked and run once on the held-out rooms, against the default:
+
+| Held-out rooms | chewing clips caught | clips with a false alert |
+|---|---|---|
+| `config/ugen300.toml` | 35 / 110 (32%) | 5 / 45 |
+| `config/ugen300_sensitive.toml` | 70 / 110 (64%) | 11 / 45 |
+
+Short clips alone were 4 → 6 of 18 caught, 2 → 2 of 29 false. The long clips decide it: in `sofaQ` the
+sensitive setting caught all 63 chewing clips but also alerted on 9 of its 11 licking and sniffing clips, and in
+`sofaY` it caught none of 23. On the stitched `sofaQ` stream it alerted on licking at 8.5 s, which started the
+60 s cooldown over the first chewing bout, and again on sniffing at 77.8 s. The union crop shows the mouth on the
+armrest; from one frame the VLM cannot tell licking from biting.
+
+So the setting doubles what is caught and doubles false alerts, and the gain depends on the room. The default
+stays `config/ugen300.toml`; `config/ugen300_sensitive.toml` is kept for owners who prefer more alerts. The
+held-out rooms have now been used and are not used for further tuning.
+
 ## Plan
 
 1. **Bring-up** (Windows host + UGen300): install HailoRT 5.3.2 from the
