@@ -117,7 +117,8 @@ uv run mcam --video data/your_clip.mp4 --config config/windows.toml
 ```
 
 `config/windows.toml` runs the detector on the CPU and uses the fake judge, because CoreML and MLX are
-macOS only: verdicts on Windows are placeholders until the UGen300 and its HEFs are in place. Pass the same
+macOS only: verdicts with this file are placeholders. For real verdicts use the UGen300
+(`--config config/ugen300.toml`, see below) or an NVIDIA GPU. Pass the same
 `--config` to `mcam-demo`, `mcam-train` and `scripts/batch_run.py`. `scripts/env.sh` and
 `scripts/smoke_models.py` are Mac only.
 

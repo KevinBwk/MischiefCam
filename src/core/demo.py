@@ -56,7 +56,7 @@ def load_items(args) -> list[dict]:
     else:
         items = [{"video": v, "caption": args.caption or Path(v).name} for v in args.video]
     for it in items:
-        it.setdefault("synthetic", False)  # the on-screen notice is opt-in: Stage II footage is real
+        it.setdefault("synthetic", False)  # opt-in: set "synthetic": true for generated clips (all Stage II clips are)
         it.setdefault("caption", "")
         if args.rois and "rois" not in it:
             it["rois"] = args.rois
