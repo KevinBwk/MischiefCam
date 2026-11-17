@@ -107,6 +107,38 @@ def test_probe_alert_queues_explanation_and_explained_event():
     assert p.stats.judge_ms == {"clip": [5.0], "qwen_explain": [900.0]}  # explain latency kept apart
 
 
+def test_confirming_relook_uses_confirm_crop():
+    import numpy as np
+
+    from core.events import EventBus
+    from core.pipeline import RunStats
+    from core.state import EpisodeTracker, StateConfig
+    from core.types import ROI, Detection
+
+    class StubWorker:
+        def __init__(self):
+            self.submitted = []
+
+        def submit(self, episode_id, pts, request, kind="judge", owner=None):
+            self.submitted.append(request)
+
+    p = Pipeline.__new__(Pipeline)
+    p.cfg = PipelineConfig(crop_mode="union", confirm_crop_mode="animal", save_crops=False)
+    p.worker, p.bus, p.stats, p._episode_meta = StubWorker(), EventBus(), RunStats(), {}
+    p.tracker = EpisodeTracker(StateConfig(vlm_confirmations=2))
+    p.rois = {"z": ROI("z", "sofa", "forbidden", ((0, 0), (1, 0), (1, 1), (0, 1)))}
+    p._context, p._history = [], {}
+    p._last_det = {1: Detection((150, 100, 350, 300), 0.9, "dog", 1)}
+    modes = []
+    p._crop = lambda image, det, roi, mode: modes.append(mode) or Image.new("RGB", (4, 4))
+    ep = p.tracker._open((1, "z"), 0.0)
+    img = np.zeros((400, 600, 3), np.uint8)
+    p._submit_review(img, ep.episode_id, 1, "z", 2.0)
+    ep.suspect_streak = 1  # first "suspect" landed: the next look confirms
+    p._submit_review(img, ep.episode_id, 1, "z", 3.0)
+    assert modes == ["union", "animal"]
+
+
 def test_late_outcome_from_another_run_is_ignored():
     import queue
 

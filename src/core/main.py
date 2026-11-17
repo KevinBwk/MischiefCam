@@ -81,6 +81,7 @@ def main(argv: list[str] | None = None) -> int:
         StateConfig(**cfg["state"]),
         PipelineConfig(bbox_expand=cfg["roi"]["bbox_expand"], min_overlap=cfg["roi"]["min_overlap"],
                        vlm_input_size=vcfg["input_size"], crop_mode=vcfg.get("crop", "animal"), probe_crop_mode=probe_crop(vcfg),
+                       confirm_crop_mode=vcfg.get("confirm_crop") or None,
                        context_classes=tuple(det_cfg.get("context_classes", [])),
                        max_new_tokens=vcfg["max_new_tokens"], prompt_style=vcfg.get("prompt_style", "json"),
                        frames=vcfg.get("frames", 1),

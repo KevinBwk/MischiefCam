@@ -29,6 +29,7 @@ class PipelineConfig:
     vlm_input_size: int = 336
     crop_mode: str = "animal"  # "animal" | "union" | "contact" (zoom on where the dog meets the zone/couch)
     probe_crop_mode: str | None = None  # classifier's crop when it differs from crop_mode (from classifier.json)
+    confirm_crop_mode: str | None = None  # crop for the re-look that confirms a first "suspect" (None = crop_mode)
     context_classes: tuple[str, ...] = ()  # detector classes used only as context (e.g. couch), never tracked as pets
     auto_zone_min_score: float = 0.5  # confidence needed to add a new (non-overlapping) box to an auto zone
     max_new_tokens: int = 48
@@ -202,8 +203,11 @@ class Pipeline:
         roi = self.rois[roi_id]
         if det is None:
             return
-        crop = self._crop(image, det, roi, self.cfg.crop_mode)
-        images = self._select_frames(track_id, (pts, crop)) if self.cfg.frames > 1 else [crop]
+        ep = self.tracker.by_id.get(episode_id)
+        confirming = ep is not None and ep.suspect_streak > 0 and self.cfg.confirm_crop_mode is not None
+        mode = self.cfg.confirm_crop_mode if confirming else self.cfg.crop_mode
+        crop = self._crop(image, det, roi, mode)
+        images = [crop] if confirming or self.cfg.frames <= 1 else self._select_frames(track_id, (pts, crop))
         probe_mode = self.cfg.probe_crop_mode
         probe_images = (self._crop(image, det, roi, probe_mode),) if probe_mode and probe_mode != self.cfg.crop_mode else ()
         if self.cfg.save_crops:

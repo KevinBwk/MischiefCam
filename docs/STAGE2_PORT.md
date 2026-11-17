@@ -245,6 +245,20 @@ sensitive setting caught all 63 chewing clips but also alerted on 9 of its 11 li
 60 s cooldown over the first chewing bout, and again on sniffing at 77.8 s. The union crop shows the mouth on the
 armrest; from one frame the VLM cannot tell licking from biting.
 
+Two follow-ups to tell licking from biting, on the development rooms only (the held-out rooms were not used again):
+
+| Setting (1 s, union crop) | long chewing caught | short chewing caught | clips with a false alert (of 25) | VLM verdict | longest detector pause |
+|---|---|---|---|---|---|
+| two "yes" in a row (above) | 61 / 91 | 7 / 16 | 2 | 2.4 s | 2.5 s |
+| 2 frames 1 s apart, two "yes" | 74 / 91 | 9 / 16 | 7 | 4.3 s | 4.4 s |
+| 4 frames 0.5 s apart, two "yes" | 72 / 91 | 9 / 16 | 7 | 7.5 s | 7.7 s |
+| 4 frames, one "yes" | 84 / 91 | 10 / 16 | 11 | 7.5 s | 7.6 s |
+| confirming look with the dog's box (`confirm_crop = "animal"`) | 18 / 91 | 4 / 16 | 1 | 2.4 s | 2.5 s |
+
+Several frames per call make the VLM say yes more often to everything, licking and paw-on-sofa included, and stop
+the detector for 4 to 8 s. Confirming with the dog's box removes nearly every alert, chewing included: on that
+crop the VLM rarely says yes. Neither separates licking from biting.
+
 So the setting doubles what is caught and doubles false alerts, and the gain depends on the room. The default
 stays `config/ugen300.toml`; `config/ugen300_sensitive.toml` is kept for owners who prefer more alerts. The
 held-out rooms have now been used and are not used for further tuning.

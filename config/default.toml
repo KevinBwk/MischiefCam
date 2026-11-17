@@ -56,6 +56,7 @@ torch_revision = "895c3a49bc3fa70a340399125c650a463535e71c"
 input_size = 336           # Hailo Qwen2-VL-2B vision encoder input is 336x336
 crop = "animal"            # VLM input: "animal" | "contact" | "union". The classifier's crop comes from classifier.json
                            # (2026-10-22: contact is best for the classifier, animal for the VLM in the pipeline)
+# confirm_crop = "animal"  # optional: crop for the re-look that confirms a first "suspect" ([state] vlm_confirmations >= 2)
 frames = 1                # frames per judgement; 4 = multi-frame (oldest to newest, see frame_gap_s)
 frame_gap_s = 0.5         # minimum media-time gap between frames sent together
 max_new_tokens = 48
