@@ -18,8 +18,11 @@ models/
 # Camera-specific zones (your home layout) — share an example instead
 config/rois.json
 
+# Stage I classifier: trained on synthetic clips, kept locally only (see archive/stage1/README.md)
+archive/stage1/classifier.json
+
 # Data and outputs: videos stay out (Stage I labels are kept in archive/stage1/data/)
-data/
+/data/
 outputs/
 runs/
 

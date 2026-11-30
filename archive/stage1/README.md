@@ -15,7 +15,7 @@ pipeline**. It is kept so the Stage I results can be read, re-scored and compare
 | `prompts/` | video-generation prompts: training views, hard negatives, contrast pairs, held-out test set, demo |
 | `data/labels_*.json` | human, time-segmented labels of the synthetic clips (`labels_test.json`: the blind held-out set) |
 | `data/video_prompt_map.json` | which prompt produced which close-view clip |
-| `classifier.json` | the released Stage I classifier head (CLIP ViT-B/16 contact crop + logistic regression) |
+| `classifier.json` | the Stage I classifier head (CLIP ViT-B/16 contact crop + logistic regression); **not published**, kept locally only (git-ignored) |
 | `eval/` | Stage I evaluation protocol and results (held-out test run 2026-10-26, latency reports) |
 | `demo/playlist.json` | the four scenes of the Stage I demo video |
 | `scripts/` | prompt generators, AI pre-labelling and label comparison, label report, `eval_combined.py` |
@@ -33,7 +33,8 @@ uv run python archive/stage1/scripts/label_report.py
 uv run mcam-demo --playlist archive/stage1/demo/playlist.json
 ```
 
-To use the Stage I classifier in the current pipeline, set `vlm.backend = "either"` and
+The Stage I classifier was trained on the synthetic clips and is not published, so it is not in this
+repository. With a local copy, to use it in the current pipeline, set `vlm.backend = "either"` and
 `vlm.classifier = "archive/stage1/classifier.json"` in a config override. Its crops were made with
 YOLOv8m boxes, so numbers with the YOLOX detector are not comparable to the Stage I results.
 These tools are kept as they were and are not maintained.

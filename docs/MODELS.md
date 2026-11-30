@@ -18,8 +18,8 @@ same model ([`Qwen/Qwen2-VL-2B-Instruct`](https://huggingface.co/Qwen/Qwen2-VL-2
 differ from the quantised models. Measured 2026-11-05 on an RTX 2060 with a noise image: about 1.6 s per verdict,
 peak 4.3 GB of VRAM.
 
-No classifier is shipped: the Stage I head (`archive/stage1/classifier.json`) was trained on
-synthetic clips that may not be used in Stage II, so the default judge is the VLM alone.
+No classifier is shipped: the Stage I head was trained on synthetic clips that may not be used
+in Stage II and is not published, so the default judge is the VLM alone.
 
 ## Hailo-10H figures (vendor pages, single model, not measured by us)
 
